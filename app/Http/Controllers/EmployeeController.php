@@ -76,9 +76,13 @@ class EmployeeController extends Controller
 
         $isMultiCompany = $currentUser->isSuperAdmin() || $context->isConsolidated();
 
-        // Auto-enroll any approved onboarding candidates that do not yet have an employee record
+        // Auto-enroll any approved onboarding candidates that have not yet been enrolled as employees
         $unconvertedQuery = Candidate::query()
             ->where('onboarding_status', 'approved')
+            ->where(function ($query): void {
+                $query->whereNull('current_stage')
+                    ->orWhereNotIn('current_stage', ['joined', 'employee_deleted']);
+            })
             ->doesntHave('employee')
             ->whereIn('company_id', $effectiveIds);
         foreach ($unconvertedQuery->get() as $approvedCand) {
@@ -1059,7 +1063,32 @@ class EmployeeController extends Controller
 
         $name = $employee->full_name;
         $code = $employee->employee_code;
-        $employee->delete();
+
+        DB::transaction(function () use ($employee): void {
+            $linkedCandidate = $employee->candidate;
+            $linkedUser = $employee->user;
+
+            $employee->delete();
+
+            if ($linkedCandidate) {
+                $linkedCandidate->update([
+                    'current_stage' => 'employee_deleted',
+                ]);
+            }
+
+            if (
+                $linkedUser
+                && $linkedUser->role === 'employee'
+                && ! $linkedUser->isTenantAdmin()
+                && ! $linkedUser->isSuperAdmin()
+                && ! $linkedUser->isHrManager()
+            ) {
+                $linkedUser->forceFill([
+                    'is_active' => false,
+                    'employee_code' => null,
+                ])->save();
+            }
+        });
 
         return redirect()->route('employees.index')
             ->with('success', "Employee '{$name}' (ID: {$code}) was permanently removed.");

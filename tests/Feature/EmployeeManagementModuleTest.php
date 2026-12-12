@@ -439,6 +439,38 @@ class EmployeeManagementModuleTest extends TestCase
         $deleteRes = $this->actingAs($this->saparitoAdmin)->delete(route('employees.destroy', $employee));
         $deleteRes->assertRedirect(route('employees.index'));
         $this->assertDatabaseMissing('employees', ['id' => $employee->id]);
+
+        // Deleting a candidate-backed employee must not trigger auto-recreation on employees.index
+        $candidate = Candidate::create([
+            'company_id' => $this->saparito->id,
+            'first_name' => 'Rohan',
+            'last_name' => 'Kulkarni',
+            'email' => 'rohan.kulkarni@saparito.com',
+            'mobile' => '9812345670',
+            'department_id' => $this->saparitoDept->id,
+            'designation_id' => $this->saparitoDesig->id,
+            'onboarding_status' => 'approved',
+            'current_stage' => 'ready_to_join',
+        ]);
+        $convertedEmployee = Employee::createFromCandidate($candidate);
+        $linkedUserId = $convertedEmployee->user_id;
+
+        $this->actingAs($this->saparitoAdmin)
+            ->delete(route('employees.destroy', $convertedEmployee))
+            ->assertRedirect(route('employees.index'));
+
+        $this->actingAs($this->saparitoAdmin)
+            ->get(route('employees.index'))
+            ->assertOk()
+            ->assertSee('No Employees Found')
+            ->assertDontSee($convertedEmployee->official_email);
+
+        $this->assertDatabaseMissing('employees', ['candidate_id' => $candidate->id]);
+        $this->assertSame('employee_deleted', $candidate->fresh()->current_stage);
+        $linkedUser = User::find($linkedUserId);
+        $this->assertNotNull($linkedUser);
+        $this->assertFalse($linkedUser->is_active);
+        $this->assertNull($linkedUser->employee_code);
     }
 
     public function test_employee_joining_form_pdf_generation(): void
