@@ -88,14 +88,16 @@
                     </div>
                 </div>
 
-                <div class="flex items-center gap-2">
-                    <button type="button" @click="toggleAll(true)" class="px-3 py-1.5 rounded-xl bg-blue-50 text-blue-700 hover:bg-blue-100 text-xs font-semibold border border-blue-200 transition-colors">
-                        Select All
-                    </button>
-                    <button type="button" @click="toggleAll(false)" class="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-600 hover:bg-slate-200 text-xs font-semibold transition-colors">
-                        Deselect All
-                    </button>
-                </div>
+                @can('permissions.edit')
+                    <div class="flex items-center gap-2">
+                        <button type="button" @click="toggleAll(true)" class="px-3 py-1.5 rounded-xl bg-blue-50 text-blue-700 hover:bg-blue-100 text-xs font-semibold border border-blue-200 transition-colors">
+                            Select All
+                        </button>
+                        <button type="button" @click="toggleAll(false)" class="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-600 hover:bg-slate-200 text-xs font-semibold transition-colors">
+                            Deselect All
+                        </button>
+                    </div>
+                @endcan
             </div>
 
             <!-- Permission Form -->
@@ -115,11 +117,13 @@
                                     </h3>
                                     <p class="text-xs text-slate-400 mt-0.5">{{ $mod['description'] }}</p>
                                 </div>
-                                <div class="flex items-center gap-1.5 text-xs font-semibold">
-                                    <button type="button" @click="selectAllModule('{{ $modKey }}', true)" class="text-blue-600 hover:underline">All</button>
-                                    <span class="text-slate-300">|</span>
-                                    <button type="button" @click="selectAllModule('{{ $modKey }}', false)" class="text-slate-500 hover:underline">None</button>
-                                </div>
+                                @can('permissions.edit')
+                                    <div class="flex items-center gap-1.5 text-xs font-semibold">
+                                        <button type="button" @click="selectAllModule('{{ $modKey }}', true)" class="text-blue-600 hover:underline">All</button>
+                                        <span class="text-slate-300">|</span>
+                                        <button type="button" @click="selectAllModule('{{ $modKey }}', false)" class="text-slate-500 hover:underline">None</button>
+                                    </div>
+                                @endcan
                             </div>
 
                             <div class="grid grid-cols-2 gap-2.5">
@@ -131,7 +135,8 @@
                                     <label class="flex items-center gap-2.5 p-2.5 rounded-xl bg-slate-50/80 border border-slate-200/70 text-xs font-medium text-slate-700 hover:border-blue-300 hover:bg-blue-50/50 transition-all cursor-pointer {{ $isLockoutProtected ? 'ring-1 ring-amber-300 bg-amber-50/30' : '' }}">
                                         <input type="checkbox" name="permissions[]" value="{{ $pName }}" data-module="{{ $modKey }}"
                                                {{ $isChecked ? 'checked' : '' }}
-                                               class="rounded border-slate-300 text-blue-600 focus:ring-blue-500 w-4 h-4">
+                                               @cannot('permissions.edit') disabled @endcannot
+                                               class="rounded border-slate-300 text-blue-600 focus:ring-blue-500 w-4 h-4 disabled:opacity-60">
                                         <span class="font-semibold text-slate-800 text-xs">{{ $pLabel }}</span>
                                         @if ($isLockoutProtected)
                                             <span class="text-[10px] text-amber-600 font-bold ml-auto" title="Admin Safeguard">🔒</span>
@@ -149,12 +154,16 @@
                         Changes are immediately saved and Spatie permission cache will be flushed.
                     </div>
                     <div class="flex items-center gap-3 ml-auto">
-                        <a href="{{ route('roles.index') }}" class="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-xl transition-colors">
-                            Back to Roles
-                        </a>
-                        <button type="submit" class="px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl shadow-md shadow-blue-500/20 transition-all hover:scale-102">
-                            Save Permissions for {{ $selectedRole->name }}
-                        </button>
+                        @can('roles.view')
+                            <a href="{{ route('roles.index') }}" class="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-xl transition-colors">
+                                Back to Roles
+                            </a>
+                        @endcan
+                        @can('permissions.edit')
+                            <button type="submit" class="px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl shadow-md shadow-blue-500/20 transition-all hover:scale-102">
+                                Save Permissions for {{ $selectedRole->name }}
+                            </button>
+                        @endcan
                     </div>
                 </div>
             </form>

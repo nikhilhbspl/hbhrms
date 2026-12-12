@@ -23,7 +23,7 @@ class PermissionController extends Controller
      */
     public function index(Request $request): View
     {
-        $this->authorize('viewAny', Role::class);
+        $this->authorize('viewPermissions', Role::class);
 
         $currentUser = Auth::user();
         $tenantId = app(CompanyContext::class)->companyId();

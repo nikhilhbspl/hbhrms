@@ -83,11 +83,19 @@ class RolePolicy
     }
 
     /**
+     * Determine whether the user can view Permission Management.
+     */
+    public function viewPermissions(User $actor): bool
+    {
+        return $actor->can('permissions.view');
+    }
+
+    /**
      * Determine whether the user can manage permissions of the role.
      */
     public function managePermissions(User $actor, Role $target): bool
     {
-        if (! $actor->can('roles.edit')) {
+        if (! $actor->can('permissions.edit')) {
             return false;
         }
 

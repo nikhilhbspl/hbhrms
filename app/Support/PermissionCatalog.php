@@ -77,6 +77,14 @@ class PermissionCatalog
                     'roles.delete' => 'Delete',
                 ],
             ],
+            'permissions' => [
+                'label' => 'Permission Management',
+                'description' => 'View and configure role permission assignments and matrices',
+                'permissions' => [
+                    'permissions.view' => 'View',
+                    'permissions.edit' => 'Edit',
+                ],
+            ],
             'departments' => [
                 'label' => 'Department Management',
                 'description' => 'Manage company departments and organizational units',
@@ -264,6 +272,8 @@ class PermissionCatalog
             'users.edit',
             'roles.view',
             'roles.edit',
+            'permissions.view',
+            'permissions.edit',
         ];
     }
 }

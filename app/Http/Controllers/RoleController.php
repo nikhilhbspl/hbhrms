@@ -27,15 +27,17 @@ class RoleController extends Controller
         $this->authorize('viewAny', Role::class);
 
         $currentUser = Auth::user();
-        $tenantId = app(CompanyContext::class)->companyId();
+        $effectiveCompanyIds = $currentUser->isSuperAdmin()
+            ? []
+            : app(CompanyContext::class)->filterCompanyIds();
 
         $search = $request->query('search');
 
         $query = Role::query()
             ->withCount([
-                'users' => function ($q) use ($currentUser, $tenantId) {
-                    if (! $currentUser->isSuperAdmin() && $tenantId) {
-                        $q->where('model_has_roles.company_id', $tenantId);
+                'users' => function ($q) use ($currentUser, $effectiveCompanyIds): void {
+                    if (! $currentUser->isSuperAdmin()) {
+                        $q->whereIn('model_has_roles.company_id', $effectiveCompanyIds !== [] ? $effectiveCompanyIds : [0]);
                     }
                 },
             ])

@@ -606,4 +606,125 @@ class CompanyTenantMastersPermissionTest extends TestCase
         $permResponse = $this->get(route('permissions.index'));
         $permResponse->assertOk();
     }
+
+    /**
+     * Test 17: HR Manager with Role Management View-only permission sees Role Management (without Permission Management), while mutations & permissions URL remain forbidden.
+     */
+    public function test_hr_manager_with_roles_view_only_sees_role_management_menu_and_cannot_mutate(): void
+    {
+        $hrRole = Role::where('name', 'HR Manager')->firstOrFail();
+        $hrRole->givePermissionTo('roles.view');
+        app(PermissionRegistrar::class)->forgetCachedPermissions();
+
+        $this->actingAs($this->saparitoHr);
+
+        $dashboard = $this->get(route('dashboard'));
+        $dashboard->assertOk()
+            ->assertSee('Role Management')
+            ->assertSee('Role Master')
+            ->assertDontSee('Permission Management');
+
+        $rolesIndex = $this->get(route('roles.index'));
+        $rolesIndex->assertOk()
+            ->assertDontSee('Create Role')
+            ->assertDontSee('Permission Matrix');
+
+        $this->get(route('permissions.index'))->assertForbidden();
+        $this->get(route('roles.create'))->assertForbidden();
+        $this->post(route('roles.store'), ['name' => 'Blocked Custom Role'])->assertForbidden();
+        $this->get(route('roles.edit', $hrRole))->assertForbidden();
+        $this->put(route('permissions.update', $hrRole), ['permissions' => ['dashboard.view']])->assertForbidden();
+        $this->delete(route('roles.destroy', $hrRole))->assertForbidden();
+    }
+
+    /**
+     * Test 18: HR Manager with Role Management View, Create, Edit, and Delete permissions sees Role Management (not Permission Management) and manages custom roles.
+     */
+    public function test_hr_manager_with_full_role_management_permissions_sees_sidebar_and_crud_actions(): void
+    {
+        $hrRole = Role::where('name', 'HR Manager')->firstOrFail();
+        $hrRole->givePermissionTo(['roles.view', 'roles.create', 'roles.edit', 'roles.delete']);
+        app(PermissionRegistrar::class)->forgetCachedPermissions();
+
+        $this->actingAs($this->saparitoHr);
+
+        $this->get(route('dashboard'))
+            ->assertOk()
+            ->assertSee('Role Management')
+            ->assertSee('Role Master')
+            ->assertDontSee('Permission Management');
+
+        $this->get(route('roles.index'))
+            ->assertOk()
+            ->assertSee('Create Role');
+
+        // Create custom role
+        $this->post(route('roles.store'), [
+            'name' => 'HR Coordinator Custom',
+            'description' => 'Created by HR Manager',
+            'permissions' => ['dashboard.view', 'employees.view'],
+        ])->assertRedirect(route('roles.index'));
+
+        $customRole = Role::where('name', 'HR Coordinator Custom')->firstOrFail();
+
+        // Edit custom role & update permissions
+        $this->get(route('roles.edit', $customRole))->assertOk();
+        $this->put(route('roles.update', $customRole), [
+            'name' => 'HR Coordinator Updated',
+            'description' => 'Updated by HR Manager',
+            'permissions' => ['dashboard.view', 'employees.view', 'onboarding.view'],
+        ])->assertRedirect(route('roles.index'));
+
+        $customRole->refresh();
+        $this->assertSame('HR Coordinator Updated', $customRole->name);
+        $this->assertTrue($customRole->hasPermissionTo('onboarding.view'));
+
+        // Delete unassigned custom role
+        $this->delete(route('roles.destroy', $customRole))
+            ->assertRedirect(route('roles.index'));
+        $this->assertDatabaseMissing('roles', ['id' => $customRole->id]);
+    }
+
+    /**
+     * Test 19: Permission Management is an independent top-level menu controlled solely by permissions.view and permissions.edit.
+     */
+    public function test_permission_management_menu_and_actions_require_dedicated_permissions(): void
+    {
+        $hrRole = Role::where('name', 'HR Manager')->firstOrFail();
+        app(RolePermissionService::class)->syncPermissionsCatalog();
+
+        // Grant only permissions.view (without roles.view or permissions.edit)
+        $hrRole->givePermissionTo('permissions.view');
+        app(PermissionRegistrar::class)->forgetCachedPermissions();
+
+        $this->actingAs($this->saparitoHr);
+
+        $this->get(route('dashboard'))
+            ->assertOk()
+            ->assertSee('Permission Management')
+            ->assertDontSee('Role Management');
+
+        $this->get(route('roles.index'))->assertForbidden();
+
+        $this->get(route('permissions.index'))
+            ->assertOk()
+            ->assertDontSee('Save Permissions for');
+
+        $this->put(route('permissions.update', $hrRole), ['permissions' => ['dashboard.view', 'permissions.view']])
+            ->assertForbidden();
+
+        // Grant permissions.edit as well -> can save permissions
+        $hrRole->givePermissionTo('permissions.edit');
+        app(PermissionRegistrar::class)->forgetCachedPermissions();
+
+        $this->get(route('permissions.index'))
+            ->assertOk()
+            ->assertSee('Save Permissions for');
+
+        $this->put(route('permissions.update', $hrRole), [
+            'permissions' => ['dashboard.view', 'permissions.view', 'permissions.edit', 'employees.view'],
+        ])->assertRedirect(route('permissions.index', ['role_id' => $hrRole->id]));
+
+        $this->assertTrue($hrRole->fresh()->hasPermissionTo('employees.view'));
+    }
 }

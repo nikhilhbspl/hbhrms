@@ -113,8 +113,8 @@ Route::middleware(['auth'])->group(function () {
 
     // Permission Management
     Route::prefix('permissions')->name('permissions.')->group(function () {
-        Route::get('/', [PermissionController::class, 'index'])->name('index')->middleware('permission:roles.view');
-        Route::put('/roles/{role}', [PermissionController::class, 'update'])->name('update')->middleware('permission:roles.edit');
+        Route::get('/', [PermissionController::class, 'index'])->name('index')->middleware('permission:permissions.view');
+        Route::put('/roles/{role}', [PermissionController::class, 'update'])->name('update')->middleware('permission:permissions.edit');
     });
 
     // Department Management (Department Master)

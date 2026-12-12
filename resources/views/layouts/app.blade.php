@@ -70,165 +70,19 @@
             </button>
         </div>
 
-        @php
-            $isHrManager = auth()->check() && auth()->user()->role === 'hr_manager';
-        @endphp
-
-        <!-- Search Input (Only for non-HR Manager roles) -->
-        @if (! $isHrManager)
-            <div class="p-4 border-b border-slate-100">
-                <div class="relative">
-                    <input type="text" placeholder="Search Here..." 
-                           class="w-full pl-8 pr-3 py-1.5 text-xs rounded-xl bg-slate-50 border border-slate-200 focus:outline-hidden focus:ring-2 focus:ring-blue-500 text-slate-800">
-                    <svg class="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
-                    </svg>
-                </div>
+        <!-- Search Input -->
+        <div class="p-4 border-b border-slate-100">
+            <div class="relative">
+                <input type="text" placeholder="Search Here..." 
+                       class="w-full pl-8 pr-3 py-1.5 text-xs rounded-xl bg-slate-50 border border-slate-200 focus:outline-hidden focus:ring-2 focus:ring-blue-500 text-slate-800">
+                <svg class="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
+                </svg>
             </div>
-        @endif
+        </div>
 
-        <!-- Sidebar Navigation Menu Items -->
+        <!-- Sidebar Navigation Menu Items (Strictly Permission & Capability Based) -->
         <nav class="flex-1 overflow-y-auto p-3 space-y-1.5 text-xs font-semibold">
-            
-            @if ($isHrManager)
-                <!-- ========================================================================= -->
-                <!-- HR MANAGER SIDEBAR: EXACTLY TWO MENU OPTIONS: 1. Dashboard, 2. Onboarding -->
-                <!-- ========================================================================= -->
-
-                <!-- 1. Dashboard -->
-                <a href="{{ route('dashboard') }}" 
-                   class="flex items-center gap-3 px-3.5 py-3 rounded-xl transition-all {{ request()->routeIs('dashboard') && !request()->routeIs('onboarding.*') ? 'bg-blue-600 text-white shadow-sm shadow-blue-500/20 font-bold' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900' }}">
-                    <svg class="w-5 h-5 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"/>
-                    </svg>
-                    <span class="text-sm">Dashboard</span>
-                </a>
-
-                @if (auth()->user()->isTenantAdmin() && auth()->user()->tenant?->allow_multiple_companies)
-                    <a href="{{ route('tenant.companies.index') }}" class="flex items-center gap-3 px-3.5 py-3 rounded-xl text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition-all {{ request()->routeIs('tenant.companies.*') ? 'bg-blue-600 text-white font-bold' : '' }}">
-                        <span class="text-base">🏢</span>
-                        <span class="text-sm">Company Management</span>
-                    </a>
-                @endif
-
-                <!-- 2. Onboarding -->
-                @can('onboarding.view')
-                    <a href="{{ route('onboarding.index') }}" 
-                       class="flex items-center gap-3 px-3.5 py-3 rounded-xl transition-all {{ request()->routeIs('onboarding.*') ? 'bg-blue-600 text-white shadow-sm shadow-blue-500/20 font-bold' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900' }}">
-                        <svg class="w-5 h-5 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M18 9v3m0 0v3m0-3h3m-3 0h-3m-2-5a4 4 0 11-8 0 4 4 0 018 0zM3 20a6 6 0 0112 0v1H3v-1z"/>
-                        </svg>
-                        <span class="text-sm">Onboarding</span>
-                    </a>
-                @endcan
-
-                <!-- 3. Employee -->
-                @can('employees.view')
-                    <a href="{{ route('employees.index') }}" 
-                       class="flex items-center gap-3 px-3.5 py-3 rounded-xl transition-all {{ request()->routeIs('employees.*') ? 'bg-blue-600 text-white shadow-sm shadow-blue-500/20 font-bold' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900' }}">
-                        <svg class="w-5 h-5 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" />
-                        </svg>
-                        <span class="text-sm">Employee</span>
-                    </a>
-                @endcan
-
-                <!-- 4. Attendance (Collapsible) -->
-                @canany(['attendance.view', 'attendance.view_all'])
-                    <div x-data="{ open: {{ request()->routeIs('attendance.*') ? 'true' : 'false' }} }" class="space-y-1">
-                        <button type="button"
-                                @click="open = !open"
-                                class="w-full flex items-center justify-between px-3.5 py-3 rounded-xl transition-all cursor-pointer {{ request()->routeIs('attendance.*') ? 'bg-blue-50 text-blue-700 font-bold' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900' }}">
-                            <div class="flex items-center gap-3">
-                                <svg class="w-5 h-5 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
-                                </svg>
-                                <span class="text-sm">Attendance</span>
-                            </div>
-                            <svg class="w-3.5 h-3.5 text-slate-400 transition-transform duration-200 flex-shrink-0"
-                                 :class="open ? 'rotate-180 text-blue-600' : ''"
-                                 fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
-                            </svg>
-                        </button>
-                        
-                        <!-- Submenu -->
-                        <div x-show="open" 
-                             x-cloak
-                             x-transition:enter="transition ease-out duration-200"
-                             x-transition:enter-start="opacity-0 -translate-y-1"
-                             x-transition:enter-end="opacity-100 translate-y-0"
-                             x-transition:leave="transition ease-in duration-150"
-                             x-transition:leave-start="opacity-100 translate-y-0"
-                             x-transition:leave-end="opacity-0 -translate-y-1"
-                             class="ml-4 pl-3 py-1 space-y-1 border-l-2 border-slate-100">
-                            
-                            <a href="{{ route('attendance.dashboard') }}" 
-                               class="flex items-center gap-2.5 px-3 py-2 rounded-lg transition-colors {{ request()->routeIs('attendance.dashboard') || request()->routeIs('attendance.records.*') ? 'bg-blue-600 text-white shadow-xs font-bold' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900' }}">
-                                <svg class="w-3.5 h-3.5 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
-                                </svg>
-                                <span>Daily Attendance</span>
-                            </a>
-
-                            @can('attendance.shift.manage')
-                                <a href="{{ route('attendance.shifts.index') }}" 
-                                   class="flex items-center gap-2.5 px-3 py-2 rounded-lg transition-colors {{ request()->routeIs('attendance.shifts.*') ? 'bg-blue-600 text-white shadow-xs font-bold' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900' }}">
-                                    <svg class="w-3.5 h-3.5 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
-                                    </svg>
-                                    <span>Shifts & Rosters</span>
-                                </a>
-                            @endcan
-
-                            @can('attendance.location.manage')
-                                <a href="{{ route('attendance.locations.index') }}" 
-                                   class="flex items-center gap-2.5 px-3 py-2 rounded-lg transition-colors {{ request()->routeIs('attendance.locations.*') ? 'bg-blue-600 text-white shadow-xs font-bold' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900' }}">
-                                    <svg class="w-3.5 h-3.5 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
-                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" />
-                                    </svg>
-                                    <span>Locations & Shops</span>
-                                </a>
-                            @endcan
-
-                            @can('attendance.export')
-                                <a href="{{ route('attendance.reports.monthly') }}" 
-                                   class="flex items-center gap-2.5 px-3 py-2 rounded-lg transition-colors {{ request()->routeIs('attendance.reports.*') ? 'bg-blue-600 text-white shadow-xs font-bold' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900' }}">
-                                    <svg class="w-3.5 h-3.5 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-                                    </svg>
-                                    <span>Salary Register</span>
-                                </a>
-                            @endcan
-
-                            @can('attendance.adjust')
-                                <a href="{{ route('attendance.adjustments.index') }}" 
-                                   class="flex items-center gap-2.5 px-3 py-2 rounded-lg transition-colors {{ request()->routeIs('attendance.adjustments.*') ? 'bg-blue-600 text-white shadow-xs font-bold' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900' }}">
-                                    <svg class="w-3.5 h-3.5 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
-                                    </svg>
-                                    <span>Audit Adjustments</span>
-                                </a>
-                            @endcan
-
-                            <a href="{{ route('attendance.kiosk') }}" target="_blank"
-                               class="flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-emerald-700 bg-emerald-50 hover:bg-emerald-100 transition-colors font-semibold">
-                                <div class="flex items-center gap-2">
-                                    <span class="text-xs">📷</span>
-                                    <span>Launch Kiosk</span>
-                                </div>
-                                <span class="text-[9px] bg-emerald-200 text-emerald-900 font-bold px-1.5 py-0.5 rounded">NEW</span>
-                            </a>
-                        </div>
-                    </div>
-                @endcan
-
-                <!-- 5. Daily Status Report (DSR) for HR Manager -->
-                @include('layouts.partials.dsr_sidebar', ['variant' => 'hr'])
-
-            @else
-                <!-- FULL NAVIGATION FOR SUPER ADMIN & COMPANY ADMIN -->
 
                 <!-- Dashboard -->
                 <a href="{{ route('dashboard') }}" 
@@ -364,7 +218,7 @@
                 <!-- Daily Status Report (DSR) -->
                 @include('layouts.partials.dsr_sidebar', ['variant' => 'default'])
 
-                <!-- User Management (Collapsible) -->
+                {{-- User Management (Collapsible) --}}
                 @can('users.view')
                     <div x-data="{ open: {{ request()->routeIs('users.*') ? 'true' : 'false' }} }" class="space-y-1">
                         <button type="button"
@@ -404,12 +258,12 @@
                     </div>
                 @endcan
 
-                <!-- Role Management (Collapsible) -->
+                {{-- Role Management (Collapsible) --}}
                 @can('roles.view')
-                    <div x-data="{ open: {{ request()->routeIs('roles.*') || request()->routeIs('permissions.*') ? 'true' : 'false' }} }" class="space-y-1">
+                    <div x-data="{ open: {{ request()->routeIs('roles.*') ? 'true' : 'false' }} }" class="space-y-1">
                         <button type="button"
                                 @click="open = !open"
-                                class="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl transition-colors cursor-pointer {{ request()->routeIs('roles.*') || request()->routeIs('permissions.*') ? 'bg-blue-50 text-blue-700 font-bold' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900' }}">
+                                class="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl transition-colors cursor-pointer {{ request()->routeIs('roles.*') ? 'bg-blue-50 text-blue-700 font-bold' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900' }}">
                             <div class="flex items-center gap-3">
                                 <svg class="w-4 h-4 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
@@ -440,18 +294,22 @@
                                 </svg>
                                 <span>Role Master</span>
                             </a>
-                            <a href="{{ route('permissions.index') }}" 
-                               class="flex items-center gap-2.5 px-3 py-2 rounded-lg transition-colors {{ request()->routeIs('permissions.*') ? 'bg-blue-600 text-white shadow-xs font-bold' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900' }}">
-                                <svg class="w-3.5 h-3.5 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z" />
-                                </svg>
-                                <span>Permission Management</span>
-                            </a>
                         </div>
                     </div>
                 @endcan
 
-                <!-- Department Management (Collapsible) -->
+                {{-- Permission Management (Separate Sidebar Menu) --}}
+                @can('permissions.view')
+                    <a href="{{ route('permissions.index') }}"
+                       class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl transition-colors {{ request()->routeIs('permissions.*') ? 'bg-blue-600 text-white shadow-sm shadow-blue-500/20 font-bold' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900' }}">
+                        <svg class="w-4 h-4 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z" />
+                        </svg>
+                        <span>Permission Management</span>
+                    </a>
+                @endcan
+
+                {{-- Department Management (Collapsible) --}}
                 @can('departments.view')
                     <div x-data="{ open: {{ request()->routeIs('departments.*') ? 'true' : 'false' }} }" class="space-y-1">
                         <button type="button"
@@ -491,7 +349,7 @@
                     </div>
                 @endcan
 
-                <!-- Super Admin Console -->
+                {{-- Super Admin Console --}}
                 @if (auth()->check() && auth()->user()->isSuperAdmin())
                     <div class="pt-4 pb-1 px-3 text-[10px] font-bold text-slate-400 uppercase tracking-wider">
                         Platform Administration
@@ -502,7 +360,6 @@
                         <span class="font-bold">Super Admin Console</span>
                     </a>
                 @endif
-            @endif
 
         </nav>
 
@@ -536,7 +393,7 @@
 
                 <div class="hidden sm:block">
                     <span class="text-xs font-bold text-slate-900">
-                        {{ $isHrManager ? 'Employee Onboarding & Verification Portal' : 'HighbrowHR Candidate Pipeline' }}
+                        {{ auth()->check() && auth()->user()->role === 'hr_manager' ? 'Employee Onboarding & Verification Portal' : 'HighbrowHR Candidate Pipeline' }}
                     </span>
                     <span class="text-[11px] text-slate-400 block -mt-0.5 font-medium">
                         {{ auth()->user()?->tenant?->name ?? 'HighbrowHR' }} &bull; {{ $activeCompanyName ?? auth()->user()?->company?->name ?? 'Workspace' }}
