@@ -14,6 +14,7 @@ use App\Models\User;
 use App\Services\RolePermissionService;
 use App\Support\PermissionCatalog;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Spatie\Permission\PermissionRegistrar;
 use Tests\TestCase;
 
@@ -805,5 +806,56 @@ class MultiCompanyIsolationTest extends TestCase
 
         // Tenant company entity creation/management stays restricted to Tenant Admin
         $this->actingAs($hrManager)->get(route('tenant.companies.index'))->assertForbidden();
+    }
+
+    public function test_employees_index_handles_email_collision_and_undecryptable_candidate_fields_safely(): void
+    {
+        $roleService = app(RolePermissionService::class);
+        $roleService->syncPermissionsCatalog();
+
+        [$tenant1, $companyA, $companyB, $tenantAdmin] = $this->makeTenantSetup(true);
+        $roleService->provisionCompanyRoles($companyA);
+        $roleService->provisionCompanyRoles($companyB);
+
+        $tenantAdminRole = Role::query()->where('name', PermissionCatalog::TENANT_ADMIN_ROLE)->firstOrFail();
+        $roleService->assignTenantRole($tenantAdmin, $tenantAdminRole);
+
+        // Pre-existing User colliding with candidate's derived official_email (priya.verma@highbrowhr.com)
+        User::factory()->create([
+            'name' => 'Existing Priya',
+            'email' => 'priya.verma@highbrowhr.com',
+            'company_id' => $companyA->id,
+            'tenant_id' => $tenant1->id,
+            'employee_code' => 'HT-0001',
+            'role' => 'employee',
+            'is_active' => true,
+        ]);
+
+        $candidate = Candidate::create([
+            'tenant_id' => $tenant1->id,
+            'company_id' => $companyA->id,
+            'first_name' => 'Priya',
+            'last_name' => 'Verma',
+            'email' => 'priya.personal@example.test',
+            'mobile' => '9876543210',
+            'current_stage' => 'approved',
+            'onboarding_status' => 'approved',
+        ]);
+
+        // Simulate undecryptable ciphertext left over from another APP_KEY
+        DB::table('candidates')
+            ->where('id', $candidate->id)
+            ->update([
+                'pan_number' => 'not-valid-ciphertext',
+                'aadhaar_number' => 'not-valid-ciphertext',
+            ]);
+
+        $response = $this->actingAs($tenantAdmin)->get(route('employees.index'));
+        $response->assertOk()->assertSee('Priya Verma');
+
+        $employee = Employee::query()->where('candidate_id', $candidate->id)->firstOrFail();
+        $this->assertNotSame('priya.verma@highbrowhr.com', $employee->official_email);
+        $this->assertNotSame('HT-0001', $employee->employee_code);
+        $this->assertSame((int) $tenant1->id, (int) $employee->user?->tenant_id);
     }
 }

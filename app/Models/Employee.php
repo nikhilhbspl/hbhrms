@@ -325,7 +325,8 @@ class Employee extends Model
             }
         }
 
-        $existingCodes = self::where('company_id', $companyId)
+        $existingCodes = self::withoutGlobalScopes()
+            ->where('company_id', $companyId)
             ->where('employee_code', 'like', $prefix.'-%')
             ->pluck('employee_code');
 
@@ -342,7 +343,10 @@ class Employee extends Model
         $nextNumber = $maxNumber + 1;
         $code = $prefix.'-'.str_pad((string) $nextNumber, 4, '0', STR_PAD_LEFT);
 
-        while (self::where('company_id', $companyId)->where('employee_code', $code)->exists()) {
+        while (
+            self::withoutGlobalScopes()->where('company_id', $companyId)->where('employee_code', $code)->exists()
+            || User::where('employee_code', $code)->exists()
+        ) {
             $nextNumber++;
             $code = $prefix.'-'.str_pad((string) $nextNumber, 4, '0', STR_PAD_LEFT);
         }
@@ -439,9 +443,18 @@ class Employee extends Model
             }
         }
         $officialEmail = "{$emailPrefix}@{$companyDomain}";
-        if (self::where('official_email', $officialEmail)->exists()) {
-            $officialEmail = "{$emailPrefix}.{$candidate->id}@{$companyDomain}";
+        $emailSuffix = 1;
+        while (
+            self::withoutGlobalScopes()->where('official_email', $officialEmail)->exists()
+            || User::where('email', $officialEmail)->exists()
+        ) {
+            $officialEmail = $emailSuffix === 1
+                ? "{$emailPrefix}.{$candidate->id}@{$companyDomain}"
+                : "{$emailPrefix}.{$candidate->id}.{$emailSuffix}@{$companyDomain}";
+            $emailSuffix++;
         }
+
+        $tenantId = $candidate->tenant_id ?? Company::query()->whereKey($candidate->company_id)->value('tenant_id');
 
         // Resolve location for company
         $primaryLocation = CompanyLocation::where('company_id', $candidate->company_id)
@@ -458,15 +471,33 @@ class Employee extends Model
                 'email' => $officialEmail,
                 'password' => Hash::make('Password@123'),
                 'must_change_password' => true,
+                'tenant_id' => $tenantId,
                 'company_id' => $candidate->company_id,
                 'department_id' => $candidate->department_id,
                 'role' => 'employee',
                 'is_active' => true,
             ]
         );
+        if ($tenantId && ! $user->tenant_id) {
+            $user->forceFill(['tenant_id' => $tenantId])->save();
+        }
         app(RolePermissionService::class)->syncLegacyRole($user);
 
+        try {
+            $safePan = $candidate->pan_number;
+        } catch (\Throwable) {
+            $safePan = null;
+        }
+
+        try {
+            $safeAadhaar = $candidate->aadhaar_number;
+            $safeAadhaar = is_string($safeAadhaar) ? mb_substr($safeAadhaar, 0, 50) : $safeAadhaar;
+        } catch (\Throwable) {
+            $safeAadhaar = null;
+        }
+
         $employee = self::create([
+            'tenant_id' => $tenantId,
             'company_id' => $candidate->company_id,
             'candidate_id' => $candidate->id,
             'user_id' => $user->id,
@@ -498,8 +529,8 @@ class Employee extends Model
             'nominee_relationship' => $candidate->nominee_relationship,
             'nominee_contact_number' => $candidate->nominee_contact_number,
             'nominee_address' => $candidate->nominee_address,
-            'pan_number' => $candidate->pan_number,
-            'aadhaar_number' => $candidate->aadhaar_number,
+            'pan_number' => $safePan,
+            'aadhaar_number' => $safeAadhaar,
         ]);
 
         // Auto-assign default shift
