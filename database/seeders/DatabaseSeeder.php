@@ -53,7 +53,7 @@ class DatabaseSeeder extends Seeder
 
         $admin = User::create([
             'company_id' => $company->id,
-            'name' => 'Saurabh Verma',
+            'name' => 'Anand K',
             'email' => 'admin@highbrowhr.com',
             'password' => Hash::make('password'),
             'role' => 'company_admin',

@@ -491,7 +491,7 @@
                                                 <div class="text-[10px] text-slate-400 font-normal">Company ID: {{ $rep['company']->id }} · Tenant: {{ $rep['company']->tenant?->name ?? '—' }}</div>
                                             </td>
                                             <td class="py-3 px-3 whitespace-nowrap">
-                                                <div class="font-semibold text-slate-800 text-xs">{{ $rep['admin']->name ?? 'Saurabh Verma' }}</div>
+                                                <div class="font-semibold text-slate-800 text-xs">{{ $rep['admin']->name ?? 'Anand K' }}</div>
                                                 <div class="text-[10px] text-purple-600 font-mono">{{ $rep['admin']->email ?? 'admin@highbrowhr.com' }}</div>
                                             </td>
                                             <td class="py-3 px-2 font-bold text-slate-900 text-sm text-center whitespace-nowrap">

@@ -142,6 +142,39 @@
                 </div>
             </div>
 
+            <!-- Section 3: Individual User Permission Overrides -->
+            <div class="pt-6 border-t border-slate-100">
+                <input type="hidden" name="direct_permissions_present" value="1">
+                <div class="flex items-center justify-between mb-3">
+                    <div>
+                        <h2 class="text-xs font-bold text-slate-400 uppercase tracking-wider">3. Individual User Permission Overrides (Optional)</h2>
+                        <p class="text-[11px] text-slate-500 mt-0.5">Grant extra permissions directly to this user (for example, authorizing a non-Sales user to access Meeting Register).</p>
+                    </div>
+                </div>
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    @foreach (($permissionModules ?? []) as $modKey => $mod)
+                        <div class="rounded-2xl border border-slate-200/80 bg-slate-50/60 p-4">
+                            <div class="text-xs font-bold text-slate-800 mb-2">{{ $mod['label'] }}</div>
+                            <div class="grid grid-cols-2 gap-2">
+                                @foreach ($mod['permissions'] as $permName => $permLabel)
+                                    @php
+                                        $checkedDirect = in_array($permName, old('direct_permissions', $directPermissions ?? []), true);
+                                    @endphp
+                                    <label class="flex items-center gap-2 text-[11px] font-medium text-slate-700 cursor-pointer rounded-lg bg-white px-2.5 py-1.5 border border-slate-200/80 hover:border-blue-300">
+                                        <input type="checkbox"
+                                               name="direct_permissions[]"
+                                               value="{{ $permName }}"
+                                               {{ $checkedDirect ? 'checked' : '' }}
+                                               class="rounded border-slate-300 text-blue-600 focus:ring-blue-500">
+                                        <span class="truncate">{{ $permLabel }}</span>
+                                    </label>
+                                @endforeach
+                            </div>
+                        </div>
+                    @endforeach
+                </div>
+            </div>
+
             <!-- Submit buttons -->
             <div class="pt-6 border-t border-slate-100 flex items-center justify-end gap-3">
                 <a href="{{ route('users.index') }}" class="px-5 py-2.5 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100 transition-colors">

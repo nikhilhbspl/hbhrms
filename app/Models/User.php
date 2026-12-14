@@ -195,6 +195,45 @@ class User extends Authenticatable
     }
 
     /**
+     * Resolve the linked employee profile by relation, user_id, or official email.
+     */
+    public function resolvedEmployee(): ?Employee
+    {
+        if ($this->employee) {
+            return $this->employee;
+        }
+
+        return Employee::query()
+            ->where(function ($query): void {
+                $query->where('user_id', $this->id)
+                    ->orWhere('official_email', $this->email);
+            })
+            ->first();
+    }
+
+    /**
+     * Determine whether the user belongs to a Sales Department.
+     */
+    public function isInSalesDepartment(): bool
+    {
+        $employee = $this->resolvedEmployee();
+        $department = $employee?->department ?? $this->department;
+
+        return $department ? self::isSalesDepartment($department) : false;
+    }
+
+    /**
+     * Check whether a Department model represents a Sales department.
+     */
+    public static function isSalesDepartment(Department $department): bool
+    {
+        $name = strtolower((string) $department->name);
+        $code = strtolower((string) $department->code);
+
+        return str_contains($name, 'sale') || str_contains($code, 'sale') || $code === 'sls';
+    }
+
+    /**
      * Human-readable active role name for UI display.
      */
     public function displayRoleName(): string

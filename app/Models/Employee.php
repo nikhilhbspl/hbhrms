@@ -135,6 +135,11 @@ class Employee extends Model
         return $this->hasMany(DailyStatusReport::class);
     }
 
+    public function meetings(): HasMany
+    {
+        return $this->hasMany(Meeting::class);
+    }
+
     public function attendancePunches(): HasMany
     {
         return $this->hasMany(AttendancePunch::class);

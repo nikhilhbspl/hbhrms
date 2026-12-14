@@ -10,6 +10,7 @@ use App\Http\Controllers\DesignationController;
 use App\Http\Controllers\EmployeeController;
 use App\Http\Controllers\EmployeeFaceController;
 use App\Http\Controllers\LocationController;
+use App\Http\Controllers\MeetingController;
 use App\Http\Controllers\OnboardingController;
 use App\Http\Controllers\PermissionController;
 use App\Http\Controllers\RoleController;
@@ -179,6 +180,15 @@ Route::middleware(['auth'])->group(function () {
         Route::put('/{report}', [DailyStatusReportController::class, 'update'])->whereNumber('report')->name('update');
         Route::delete('/{report}', [DailyStatusReportController::class, 'destroy'])->whereNumber('report')->name('destroy');
         Route::get('/{report}/print', [DailyStatusReportController::class, 'print'])->whereNumber('report')->name('print');
+    });
+
+    // Sales Meeting Register Module
+    Route::prefix('meetings')->name('meetings.')->group(function () {
+        Route::get('/', [MeetingController::class, 'index'])->name('index');
+        Route::get('/create', [MeetingController::class, 'create'])->name('create');
+        Route::post('/', [MeetingController::class, 'store'])->name('store');
+        Route::get('/{meeting}', [MeetingController::class, 'show'])->whereNumber('meeting')->name('show');
+        Route::get('/{meeting}/photo', [MeetingController::class, 'viewPhoto'])->whereNumber('meeting')->name('photo');
     });
 
     // Employee Management Module

@@ -247,6 +247,40 @@ class RolePermissionService
     }
 
     /**
+     * Sync direct per-user permissions inside the user's company/tenant team context.
+     *
+     * @param  array<int, string>  $permissionNames
+     */
+    public function syncUserDirectPermissions(User $user, array $permissionNames): void
+    {
+        $previousTeamId = getPermissionsTeamId();
+        $this->syncPermissionsCatalog();
+
+        $allowedNames = array_values(array_intersect($permissionNames, PermissionCatalog::allPermissionNames()));
+        $companyIds = ($user->canAccessAllTenantCompanies() && $user->tenant_id)
+            ? Company::query()->where('tenant_id', $user->tenant_id)->pluck('id')->all()
+            : ($user->company_id ? [(int) $user->company_id] : []);
+
+        foreach ($companyIds as $teamId) {
+            setPermissionsTeamId((int) $teamId);
+            $user->unsetRelation('roles')->unsetRelation('permissions');
+            $user->syncPermissions($allowedNames);
+        }
+
+        $tableName = config('permission.table_names.model_has_permissions', 'model_has_permissions');
+        if ($user->tenant_id && Schema::hasTable($tableName) && Schema::hasColumn($tableName, 'tenant_id')) {
+            DB::table($tableName)
+                ->where('model_type', $user->getMorphClass())
+                ->where('model_id', $user->getKey())
+                ->whereNull('tenant_id')
+                ->update(['tenant_id' => $user->tenant_id]);
+        }
+
+        setPermissionsTeamId($previousTeamId);
+        $this->clearCache();
+    }
+
+    /**
      * Clear Spatie's cached roles and permissions.
      */
     public function clearCache(): void

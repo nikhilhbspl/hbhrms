@@ -260,9 +260,26 @@ class UserController extends Controller
             ->orderBy('name')
             ->get();
 
-        $currentRoleId = $user->roles()->first()?->id;
+        $previousTeamId = getPermissionsTeamId();
+        if ($user->company_id) {
+            setPermissionsTeamId((int) $user->company_id);
+            $user->unsetRelation('roles')->unsetRelation('permissions');
+        }
 
-        return view('masters.users.edit', compact('user', 'departments', 'roles', 'currentRoleId'));
+        $currentRoleId = $user->roles()->first()?->id;
+        $directPermissions = $user->getDirectPermissions()->pluck('name')->all();
+        $permissionModules = PermissionCatalog::modules();
+
+        setPermissionsTeamId($previousTeamId);
+
+        return view('masters.users.edit', compact(
+            'user',
+            'departments',
+            'roles',
+            'currentRoleId',
+            'directPermissions',
+            'permissionModules'
+        ));
     }
 
     /**
@@ -299,6 +316,9 @@ class UserController extends Controller
                 }),
             ],
             'is_active' => ['nullable', 'boolean'],
+            'direct_permissions_present' => ['nullable', 'boolean'],
+            'direct_permissions' => ['nullable', 'array'],
+            'direct_permissions.*' => ['string'],
         ];
 
         $validated = $request->validate($rules);
@@ -321,8 +341,9 @@ class UserController extends Controller
         }
 
         $targetTenantId = $user->tenant_id ?: $user->company?->tenant_id;
+        $syncDirectPermissions = ! empty($validated['direct_permissions_present']);
 
-        DB::transaction(function () use ($user, $validated, $role, $targetTenantId, $targetCompanyId): void {
+        DB::transaction(function () use ($user, $validated, $role, $targetTenantId, $targetCompanyId, $syncDirectPermissions): void {
             $user->update([
                 'name' => $validated['name'],
                 'email' => $validated['email'],
@@ -338,6 +359,10 @@ class UserController extends Controller
             }
 
             $this->rolePermissionService->assignTenantRole($user, $role);
+
+            if ($syncDirectPermissions) {
+                $this->rolePermissionService->syncUserDirectPermissions($user, $validated['direct_permissions'] ?? []);
+            }
 
             if (Schema::hasTable('company_user') && $targetTenantId) {
                 DB::table('company_user')->where('user_id', $user->id)->delete();

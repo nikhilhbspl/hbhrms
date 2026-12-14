@@ -132,6 +132,15 @@ class PermissionCatalog
                     'dsr.export' => 'Export DSR Reports',
                 ],
             ],
+            'meetings' => [
+                'label' => 'Meeting Register',
+                'description' => 'Register Sales client meetings with selfie and GPS location and manage meeting visibility',
+                'permissions' => [
+                    'meetings.view' => 'View Meeting Register',
+                    'meetings.create' => 'Create Meeting Register',
+                    'meetings.view_all' => 'View All Meeting Records',
+                ],
+            ],
         ];
     }
 
@@ -225,6 +234,8 @@ class PermissionCatalog
                     'attendance.check_out',
                     'dsr.create',
                     'dsr.view',
+                    'meetings.view',
+                    'meetings.create',
                 ],
             ],
         ];
