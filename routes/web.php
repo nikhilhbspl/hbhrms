@@ -37,7 +37,11 @@ Route::prefix('attendance/kiosk')->name('attendance.kiosk')->group(function () {
 
 // Candidate Self-Service Joining Form (Public Magic Link - No login required)
 Route::get('/onboard/{token}', [OnboardingController::class, 'showJoiningForm'])->name('portal.show');
+Route::get('/onboard/{token}/submit', fn (string $token) => redirect()->route('portal.show', ['token' => $token]))->name('portal.submit.redirect');
 Route::post('/onboard/{token}/submit', [OnboardingController::class, 'submitJoiningForm'])->name('portal.submit');
+Route::post('/onboard/{token}/temp-upload', [OnboardingController::class, 'tempUploadDocument'])->name('portal.temp_upload');
+Route::post('/onboard/{token}/temp-remove', [OnboardingController::class, 'tempRemoveDocument'])->name('portal.temp_remove');
+Route::get('/onboard/{token}/csrf-refresh', [OnboardingController::class, 'refreshPortalCsrf'])->name('portal.csrf_refresh');
 
 // Dashboard data is tenant/company-owned and must never be rendered to guests.
 Route::get('/', [DashboardController::class, 'index'])->middleware('auth')->name('dashboard');

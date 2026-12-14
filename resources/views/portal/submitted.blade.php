@@ -134,6 +134,14 @@
 
 </div>
 
+<script>
+    try {
+        sessionStorage.removeItem(@json('onboarding_draft_' . hash('sha256', (string) ($token ?? ''))));
+    } catch (_) {
+        // Ignore storage errors on restricted browsers
+    }
+</script>
+
 </body>
 </html>
 

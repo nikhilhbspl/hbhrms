@@ -21,10 +21,13 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -1136,6 +1139,7 @@ class OnboardingController extends Controller
             ->get();
 
         $designations = $roles;
+        $tempDocs = $this->collectVerifiedPortalTempDocs(request(), $candidate);
 
         return view('portal.joining_form', [
             'candidate' => $candidate,
@@ -1144,19 +1148,241 @@ class OnboardingController extends Controller
             'departments' => $departments,
             'roles' => $roles,
             'designations' => $designations,
+            'tempDocs' => $tempDocs,
+        ]);
+    }
+
+    /**
+     * Candidate Public Portal: Immediately upload and persist a single onboarding document safely.
+     */
+    public function tempUploadDocument(Request $request, string $token): JsonResponse
+    {
+        $tokenRecord = $this->resolvePortalToken($token);
+
+        if (! $tokenRecord || ! $tokenRecord->isValid()) {
+            return response()->json([
+                'success' => false,
+                'expired' => true,
+                'message' => 'Your onboarding invitation link is invalid or has expired. Please contact HR for a new link.',
+            ], 410);
+        }
+
+        $candidate = $tokenRecord->candidate;
+        if ($candidate->form_locked) {
+            return response()->json([
+                'success' => false,
+                'locked' => true,
+                'message' => 'This joining form has already been submitted.',
+                'redirect_url' => route('portal.show', ['token' => $token]),
+            ], 409);
+        }
+
+        $definitions = $this->portalDocumentDefinitions();
+        $docType = (string) $request->input('document_type', '');
+
+        if (! array_key_exists($docType, $definitions)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Unknown document type selected for upload.',
+            ], 422);
+        }
+
+        $meta = $definitions[$docType];
+        $docLabel = $meta['title'];
+
+        $file = $request->files->get('file');
+        if (! $file) {
+            return response()->json([
+                'success' => false,
+                'document_type' => $docType,
+                'message' => "{$docLabel}: No readable file was received. Please ensure the file exists on your device and select it again.",
+            ], 422);
+        }
+
+        if (! $file->isValid()) {
+            Log::warning('Onboarding portal uploaded file was invalid', [
+                'candidate_id' => $candidate->id,
+                'document_type' => $docType,
+                'upload_error_code' => $file->getError(),
+                'upload_error_message' => $file->getErrorMessage(),
+            ]);
+
+            return response()->json([
+                'success' => false,
+                'document_type' => $docType,
+                'message' => "{$docLabel}: Upload failed or the file could not be read (make sure it is under 5 MB and still exists on your device).",
+            ], 422);
+        }
+
+        $ext = strtolower($file->getClientOriginalExtension());
+        if (! in_array($ext, $meta['extensions'], true)) {
+            $allowedList = strtoupper(implode(', ', $meta['extensions']));
+
+            return response()->json([
+                'success' => false,
+                'document_type' => $docType,
+                'message' => "{$docLabel}: Unsupported file format. Allowed formats: {$allowedList}.",
+            ], 422);
+        }
+
+        if ($file->getSize() > 5120 * 1024) {
+            return response()->json([
+                'success' => false,
+                'document_type' => $docType,
+                'message' => "{$docLabel}: File size exceeds the 5 MB limit. Please upload a smaller file.",
+            ], 422);
+        }
+
+        try {
+            $tempFilename = "{$docType}_".Str::random(24).'.'.$ext;
+            $tempPath = $file->storeAs("onboarding_temp/{$candidate->id}", $tempFilename, 'local');
+
+            if (! $tempPath) {
+                throw new \RuntimeException('Failed to write temporary document to local storage.');
+            }
+
+            $originalName = $file->getClientOriginalName();
+            $sizeBytes = (int) $file->getSize();
+            $mimeType = $file->getMimeType() ?: ($file->getClientMimeType() ?: 'application/octet-stream');
+            $sizeFormatted = $sizeBytes >= 1048576
+                ? number_format($sizeBytes / 1048576, 2).' MB'
+                : number_format($sizeBytes / 1024, 1).' KB';
+
+            // Delete previous temporary file for this slot if replaced
+            $sessionKey = "portal_temp_docs.{$candidate->id}";
+            $existingSessionDocs = session($sessionKey, []);
+            if (! empty($existingSessionDocs[$docType]['file_path']) && Storage::disk('local')->exists($existingSessionDocs[$docType]['file_path'])) {
+                Storage::disk('local')->delete($existingSessionDocs[$docType]['file_path']);
+            }
+
+            $previousToken = (string) $request->input('previous_temp_token', '');
+            if ($previousToken !== '') {
+                $previousPayload = $this->decryptPortalTempToken($previousToken, $candidate->id, $docType);
+                if ($previousPayload && $previousPayload['file_path'] !== $tempPath && Storage::disk('local')->exists($previousPayload['file_path'])) {
+                    Storage::disk('local')->delete($previousPayload['file_path']);
+                }
+            }
+
+            $payload = [
+                'candidate_id' => $candidate->id,
+                'document_type' => $docType,
+                'file_path' => $tempPath,
+                'file_name' => $originalName,
+                'file_size_bytes' => $sizeBytes,
+                'file_size_formatted' => $sizeFormatted,
+                'file_mime_type' => $mimeType,
+                'expires_at' => Carbon::now()->addDays(2)->timestamp,
+            ];
+
+            $tempToken = Crypt::encryptString(json_encode($payload, JSON_THROW_ON_ERROR));
+            $payload['temp_token'] = $tempToken;
+
+            $existingSessionDocs[$docType] = $payload;
+            session([$sessionKey => $existingSessionDocs]);
+
+            return response()->json([
+                'success' => true,
+                'document_type' => $docType,
+                'title' => $docLabel,
+                'file_name' => $originalName,
+                'file_size_formatted' => $sizeFormatted,
+                'temp_token' => $tempToken,
+            ]);
+        } catch (\Throwable $e) {
+            Log::error('Onboarding portal temporary document upload failed', [
+                'candidate_id' => $candidate->id,
+                'company_id' => $candidate->company_id,
+                'document_type' => $docType,
+                'exception' => $e->getMessage(),
+                'file' => $e->getFile(),
+                'line' => $e->getLine(),
+            ]);
+
+            return response()->json([
+                'success' => false,
+                'document_type' => $docType,
+                'retryable' => true,
+                'message' => "{$docLabel}: We couldn't save this file right now due to a temporary server error. Please try uploading it again.",
+            ], 500);
+        }
+    }
+
+    /**
+     * Candidate Public Portal: Remove a staged temporary uploaded document.
+     */
+    public function tempRemoveDocument(Request $request, string $token): JsonResponse
+    {
+        $tokenRecord = $this->resolvePortalToken($token);
+
+        if (! $tokenRecord || ! $tokenRecord->isValid()) {
+            return response()->json([
+                'success' => false,
+                'expired' => true,
+                'message' => 'Your onboarding invitation link is invalid or has expired.',
+            ], 410);
+        }
+
+        $candidate = $tokenRecord->candidate;
+        $docType = (string) $request->input('document_type', '');
+        $sessionKey = "portal_temp_docs.{$candidate->id}";
+        $existingSessionDocs = session($sessionKey, []);
+
+        if (! empty($existingSessionDocs[$docType]['file_path']) && Storage::disk('local')->exists($existingSessionDocs[$docType]['file_path'])) {
+            Storage::disk('local')->delete($existingSessionDocs[$docType]['file_path']);
+        }
+        unset($existingSessionDocs[$docType]);
+        session([$sessionKey => $existingSessionDocs]);
+
+        $tempToken = (string) $request->input('temp_token', '');
+        if ($tempToken !== '') {
+            $payload = $this->decryptPortalTempToken($tempToken, $candidate->id, $docType);
+            if ($payload && Storage::disk('local')->exists($payload['file_path'])) {
+                Storage::disk('local')->delete($payload['file_path']);
+            }
+        }
+
+        return response()->json(['success' => true]);
+    }
+
+    /**
+     * Refresh CSRF token cleanly when a candidate's session expires mid-form.
+     */
+    public function refreshPortalCsrf(Request $request, string $token): JsonResponse
+    {
+        $tokenRecord = $this->resolvePortalToken($token);
+
+        if (! $tokenRecord || ! $tokenRecord->isValid()) {
+            return response()->json([
+                'success' => false,
+                'expired' => true,
+                'message' => 'Your onboarding invitation link is invalid or has expired.',
+            ], 410);
+        }
+
+        $request->session()->regenerateToken();
+
+        return response()->json([
+            'success' => true,
+            'csrf_token' => csrf_token(),
         ]);
     }
 
     /**
      * Candidate Public Portal: Handle Joining Form Submission with File Uploads.
      */
-    public function submitJoiningForm(Request $request, string $token): View|RedirectResponse
+    public function submitJoiningForm(Request $request, string $token): View|RedirectResponse|JsonResponse
     {
-        $tokenRecord = OnboardingToken::where('token', $token)
-            ->orWhere('token_hash', hash('sha256', $token))
-            ->first();
+        $tokenRecord = $this->resolvePortalToken($token);
 
         if (! $tokenRecord || ! $tokenRecord->isValid()) {
+            if ($request->expectsJson()) {
+                return response()->json([
+                    'success' => false,
+                    'retryable' => false,
+                    'message' => 'Your onboarding invitation link is invalid or has expired. Please contact HR for a new invitation.',
+                ], 410);
+            }
+
             abort(404, 'Invalid or expired onboarding link.');
         }
 
@@ -1165,13 +1391,49 @@ class OnboardingController extends Controller
 
         // Prevent duplicate submission if locked
         if ($candidate->form_locked) {
+            if ($request->expectsJson()) {
+                return response()->json([
+                    'success' => true,
+                    'already_submitted' => true,
+                    'message' => 'Your joining form has already been submitted.',
+                    'redirect_url' => route('portal.show', ['token' => $token]),
+                ]);
+            }
+
             return redirect()->route('portal.show', ['token' => $token]);
         }
 
-        // Check if candidate already has verified/uploaded files (in case form was reopened by HR)
-        $hasExistingAadhaar = $candidate->documents()->where('document_type', 'aadhaar_card')->exists();
-        $hasExistingSignature = $candidate->documents()->where('document_type', 'digital_signature')->exists();
-        $hasExistingPhoto = $candidate->documents()->where('document_type', 'passport_photo')->exists() || ! empty($candidate->photo_path);
+        $docDefinitions = $this->portalDocumentDefinitions();
+
+        // Catch low-level PHP upload errors (e.g., partial uploads / ini limits) per document
+        $fileErrors = [];
+        foreach ($docDefinitions as $field => $meta) {
+            $uploadedFile = $request->files->get($field);
+            if ($uploadedFile && method_exists($uploadedFile, 'isValid') && ! $uploadedFile->isValid()) {
+                Log::warning('Onboarding submission received invalid uploaded file', [
+                    'candidate_id' => $candidate->id,
+                    'document_type' => $field,
+                    'upload_error_code' => $uploadedFile->getError(),
+                    'upload_error_message' => $uploadedFile->getErrorMessage(),
+                ]);
+
+                $fileErrors[$field] = "{$meta['title']} failed to upload properly. Please re-select the file (max 5 MB) and retry.";
+            }
+        }
+
+        if ($fileErrors !== []) {
+            throw ValidationException::withMessages($fileErrors);
+        }
+
+        // Check if candidate already has uploaded files (reopened form or temp-uploaded slots)
+        $verifiedTempDocs = $this->collectVerifiedPortalTempDocs($request, $candidate);
+        $hasExistingAadhaar = $candidate->documents()->where('document_type', 'aadhaar_card')->exists()
+            || isset($verifiedTempDocs['aadhaar_card']);
+        $hasExistingSignature = $candidate->documents()->where('document_type', 'digital_signature')->exists()
+            || isset($verifiedTempDocs['digital_signature']);
+        $hasExistingPhoto = $candidate->documents()->where('document_type', 'passport_photo')->exists()
+            || ! empty($candidate->photo_path)
+            || isset($verifiedTempDocs['passport_photo']);
 
         $isSaparito = str_contains(strtolower($company->name), 'saparito');
 
@@ -1218,9 +1480,22 @@ class OnboardingController extends Controller
             'salary_slips' => 'nullable|file|mimes:pdf|max:5120',
         ], [
             'aadhaar_card.required' => 'Uploading your Aadhaar Card is mandatory.',
+            'aadhaar_card.mimes' => 'Aadhaar Card must be in PDF, JPG, JPEG, or PNG format.',
+            'aadhaar_card.max' => 'Aadhaar Card file size must not exceed 5 MB.',
             'digital_signature.required' => 'Uploading your Digital Signature is mandatory.',
+            'digital_signature.mimes' => 'Digital Signature must be in PDF, JPG, JPEG, or PNG format.',
+            'digital_signature.max' => 'Digital Signature file size must not exceed 5 MB.',
             'passport_photo.required' => 'Uploading your Passport Size Photograph is mandatory.',
             'passport_photo.mimes' => 'Passport Size Photograph must be an image in JPG, JPEG, or PNG format.',
+            'passport_photo.max' => 'Passport Size Photograph file size must not exceed 5 MB.',
+            'pan_card.mimes' => 'PAN Card Copy must be in PDF, JPG, JPEG, or PNG format.',
+            'pan_card.max' => 'PAN Card Copy file size must not exceed 5 MB.',
+            'bank_passbook.mimes' => 'Bank Passbook Copy must be in PDF, JPG, JPEG, or PNG format.',
+            'bank_passbook.max' => 'Bank Passbook Copy file size must not exceed 5 MB.',
+            'cancelled_cheque.mimes' => 'Cancelled Cheque must be in PDF, JPG, JPEG, or PNG format.',
+            'cancelled_cheque.max' => 'Cancelled Cheque file size must not exceed 5 MB.',
+            'salary_slips.mimes' => 'Salary Slips must be a consolidated PDF file.',
+            'salary_slips.max' => 'Salary Slips file size must not exceed 5 MB.',
             'permanent_address.required' => 'Permanent Address is mandatory.',
             'medical_details.required' => 'Medical details are required for SAPARITO HOSPITALITY SERVICES onboarding.',
             'alternate_contact_number.regex' => 'Please enter a valid alternate contact number format.',
@@ -1274,106 +1549,178 @@ class OnboardingController extends Controller
         $firstName = $nameParts[0];
         $lastName = $nameParts[1] ?? '';
 
-        DB::transaction(function () use ($request, $candidate, $company, $validated, $firstName, $lastName, $isSaparito, $roleId, $designationId, $roleName, $departmentId): void {
-            // 1. Update Candidate record
-            $candidate->update([
-                'first_name' => $firstName,
-                'last_name' => $lastName,
-                'department_id' => $departmentId,
-                'role_id' => $roleId,
-                'designation_id' => $designationId,
-                'designation' => $roleName,
-                'date_of_birth' => $validated['date_of_birth'],
-                'gender' => $validated['gender'],
-                'mobile' => $validated['mobile'],
-                'alternate_contact_number' => $validated['alternate_contact_number'] ?? null,
-                'email' => $validated['email'],
-                'current_address' => $validated['current_address'],
-                'permanent_address' => $validated['permanent_address'],
-                'highest_education' => $validated['highest_education'],
-                'reference_2_name' => $validated['reference_2_name'] ?? null,
-                'medical_details' => $isSaparito ? ($validated['medical_details'] ?? null) : null,
-                'nominee_name' => $validated['nominee_name'] ?? null,
-                'nominee_relationship' => $validated['nominee_relationship'] ?? null,
-                'nominee_contact_number' => $validated['nominee_contact_number'] ?? null,
-                'nominee_address' => $validated['nominee_address'] ?? null,
-                'aadhaar_number' => preg_replace('/\s+/', '', $validated['aadhaar_number']),
-                'pan_number' => ! empty($validated['pan_number']) ? strtoupper(trim($validated['pan_number'])) : null,
-                'has_work_experience' => $request->boolean('has_work_experience'),
-                'terms_accepted_at' => Carbon::now(),
-                'onboarding_status' => 'submitted',
-                'current_stage' => 'documents_under_verification',
-                'submitted_at' => Carbon::now(),
-                'form_locked' => true,
-            ]);
+        $createdPermanentPaths = [];
 
-            // 2. Process and securely store uploaded files
-            $docDefinitions = [
-                'aadhaar_card' => ['title' => 'Aadhaar Card', 'is_mandatory' => true],
-                'digital_signature' => ['title' => 'Digital Signature', 'is_mandatory' => true],
-                'passport_photo' => ['title' => 'Passport Size Photograph', 'is_mandatory' => true],
-                'pan_card' => ['title' => 'PAN Card', 'is_mandatory' => false],
-                'bank_passbook' => ['title' => 'Bank Passbook Copy', 'is_mandatory' => false],
-                'cancelled_cheque' => ['title' => 'Cancelled Cheque', 'is_mandatory' => false],
-                'salary_slips' => ['title' => "Last 3 Months' Salary Slips", 'is_mandatory' => false],
-            ];
+        try {
+            DB::transaction(function () use (
+                $request,
+                $candidate,
+                $company,
+                $validated,
+                $firstName,
+                $lastName,
+                $isSaparito,
+                $roleId,
+                $designationId,
+                $roleName,
+                $departmentId,
+                $docDefinitions,
+                $verifiedTempDocs,
+                &$createdPermanentPaths
+            ): void {
+                // 1. Update Candidate record
+                $candidate->update([
+                    'first_name' => $firstName,
+                    'last_name' => $lastName,
+                    'department_id' => $departmentId,
+                    'role_id' => $roleId,
+                    'designation_id' => $designationId,
+                    'designation' => $roleName,
+                    'date_of_birth' => $validated['date_of_birth'],
+                    'gender' => $validated['gender'],
+                    'mobile' => $validated['mobile'],
+                    'alternate_contact_number' => $validated['alternate_contact_number'] ?? null,
+                    'email' => $validated['email'],
+                    'current_address' => $validated['current_address'],
+                    'permanent_address' => $validated['permanent_address'],
+                    'highest_education' => $validated['highest_education'],
+                    'reference_2_name' => $validated['reference_2_name'] ?? null,
+                    'medical_details' => $isSaparito ? ($validated['medical_details'] ?? null) : null,
+                    'nominee_name' => $validated['nominee_name'] ?? null,
+                    'nominee_relationship' => $validated['nominee_relationship'] ?? null,
+                    'nominee_contact_number' => $validated['nominee_contact_number'] ?? null,
+                    'nominee_address' => $validated['nominee_address'] ?? null,
+                    'aadhaar_number' => preg_replace('/\s+/', '', $validated['aadhaar_number']),
+                    'pan_number' => ! empty($validated['pan_number']) ? strtoupper(trim($validated['pan_number'])) : null,
+                    'has_work_experience' => $request->boolean('has_work_experience'),
+                    'terms_accepted_at' => Carbon::now(),
+                    'onboarding_status' => 'submitted',
+                    'current_stage' => 'documents_under_verification',
+                    'submitted_at' => Carbon::now(),
+                    'form_locked' => true,
+                ]);
 
-            $uploadDir = "onboarding_documents/{$candidate->id}";
+                // 2. Process direct uploads or promote verified temporary uploads safely
+                $uploadDir = "onboarding_documents/{$candidate->id}";
 
-            foreach ($docDefinitions as $field => $meta) {
-                if ($request->hasFile($field)) {
-                    $file = $request->file($field);
-                    $originalName = $file->getClientOriginalName();
-                    $mimeType = $file->getClientMimeType();
-                    $size = $file->getSize();
+                foreach ($docDefinitions as $field => $meta) {
+                    $storedPath = null;
+                    $originalName = null;
+                    $mimeType = null;
+                    $size = null;
 
-                    // Generate secure safe filename
-                    $safeFileName = $field.'_'.time().'_'.Str::random(10).'.'.$file->getClientOriginalExtension();
-                    $storedPath = $file->storeAs($uploadDir, $safeFileName, 'local');
+                    if ($request->hasFile($field)) {
+                        $file = $request->file($field);
+                        $originalName = $file->getClientOriginalName();
+                        $mimeType = $file->getClientMimeType();
+                        $size = $file->getSize();
+                        $safeFileName = $field.'_'.time().'_'.Str::random(10).'.'.$file->getClientOriginalExtension();
+                        $storedPath = $file->storeAs($uploadDir, $safeFileName, 'local');
+                    } elseif (isset($verifiedTempDocs[$field])) {
+                        $temp = $verifiedTempDocs[$field];
+                        $ext = pathinfo((string) $temp['file_path'], PATHINFO_EXTENSION) ?: 'bin';
+                        $safeFileName = $field.'_'.time().'_'.Str::random(10).'.'.$ext;
+                        $candidateDest = "{$uploadDir}/{$safeFileName}";
 
-                    // If passport photograph, also update candidate model photo_path
-                    if ($field === 'passport_photo') {
-                        $candidate->update(['photo_path' => $storedPath]);
+                        if (! Storage::disk('local')->copy($temp['file_path'], $candidateDest)) {
+                            throw new \RuntimeException("Unable to finalize uploaded document [{$field}].");
+                        }
+
+                        $storedPath = $candidateDest;
+                        $originalName = $temp['file_name'];
+                        $mimeType = $temp['file_mime_type'];
+                        $size = $temp['file_size_bytes'];
                     }
 
-                    // Delete existing document record of same type if re-uploaded
-                    OnboardingDocument::where('candidate_id', $candidate->id)
-                        ->where('document_type', $field)
-                        ->delete();
+                    if ($storedPath) {
+                        $createdPermanentPaths[] = $storedPath;
 
-                    OnboardingDocument::create([
-                        'company_id' => $company->id,
-                        'candidate_id' => $candidate->id,
-                        'document_type' => $field,
-                        'title' => $meta['title'],
-                        'is_mandatory' => $meta['is_mandatory'],
-                        'file_path' => $storedPath,
-                        'file_name' => $originalName,
-                        'file_size_bytes' => $size,
-                        'file_mime_type' => $mimeType,
-                        'status' => 'under_review',
-                        'uploaded_at' => Carbon::now(),
-                    ]);
+                        if ($field === 'passport_photo') {
+                            $candidate->update(['photo_path' => $storedPath]);
+                        }
+
+                        OnboardingDocument::where('candidate_id', $candidate->id)
+                            ->where('document_type', $field)
+                            ->delete();
+
+                        OnboardingDocument::create([
+                            'company_id' => $company->id,
+                            'candidate_id' => $candidate->id,
+                            'document_type' => $field,
+                            'title' => $meta['title'],
+                            'is_mandatory' => $meta['is_mandatory'],
+                            'file_path' => $storedPath,
+                            'file_name' => $originalName,
+                            'file_size_bytes' => $size,
+                            'file_mime_type' => $mimeType,
+                            'status' => 'under_review',
+                            'uploaded_at' => Carbon::now(),
+                        ]);
+                    }
+                }
+
+                // 3. Status History
+                CandidateStatusHistory::create([
+                    'company_id' => $company->id,
+                    'candidate_id' => $candidate->id,
+                    'from_stage' => 'pending',
+                    'to_stage' => 'submitted',
+                    'changed_by' => null,
+                    'remarks' => "Candidate submitted Employee Joining Form for {$company->name}.",
+                ]);
+
+                // 4. Update tracking
+                $candidate->onboardingRecord?->update([
+                    'form_completed_at' => Carbon::now(),
+                    'documents_submitted_at' => Carbon::now(),
+                    'completion_percentage' => 70,
+                ]);
+            });
+        } catch (\Throwable $e) {
+            foreach ($createdPermanentPaths as $orphanPath) {
+                if (Storage::disk('local')->exists($orphanPath)) {
+                    Storage::disk('local')->delete($orphanPath);
                 }
             }
 
-            // 3. Status History
-            CandidateStatusHistory::create([
-                'company_id' => $company->id,
+            Log::error('Onboarding portal joining form submission failed', [
                 'candidate_id' => $candidate->id,
-                'from_stage' => 'pending',
-                'to_stage' => 'submitted',
-                'changed_by' => null,
-                'remarks' => "Candidate submitted Employee Joining Form for {$company->name}.",
+                'company_id' => $company->id,
+                'exception' => $e->getMessage(),
+                'file' => $e->getFile(),
+                'line' => $e->getLine(),
             ]);
 
-            // 4. Update tracking
-            $candidate->onboardingRecord?->update([
-                'form_completed_at' => Carbon::now(),
-                'documents_submitted_at' => Carbon::now(),
-                'completion_percentage' => 70,
+            $friendlyError = 'We could not save your joining form right now due to a temporary server or database issue. All your entered details and uploaded documents have been safely preserved. Please click Retry Submission.';
+
+            if ($request->expectsJson()) {
+                return response()->json([
+                    'success' => false,
+                    'retryable' => true,
+                    'message' => $friendlyError,
+                ], 500);
+            }
+
+            return redirect()->back()
+                ->withInput()
+                ->with('portal_error', $friendlyError);
+        }
+
+        // Remove temporary files ONLY after DB commit succeeded
+        foreach ($verifiedTempDocs as $temp) {
+            if (! empty($temp['file_path']) && Storage::disk('local')->exists($temp['file_path'])) {
+                Storage::disk('local')->delete($temp['file_path']);
+            }
+        }
+        session()->forget("portal_temp_docs.{$candidate->id}");
+
+        if ($request->expectsJson()) {
+            return response()->json([
+                'success' => true,
+                'message' => 'Joining form submitted successfully!',
+                'redirect_url' => route('portal.show', ['token' => $token]),
             ]);
-        });
+        }
 
         return view('portal.submitted', [
             'candidate' => $candidate->fresh(['company', 'documents']),
@@ -1381,6 +1728,97 @@ class OnboardingController extends Controller
             'token' => $token,
             'justSubmitted' => true,
         ]);
+    }
+
+    /**
+     * Resolve an invitation token by raw value or SHA-256 hash.
+     */
+    private function resolvePortalToken(string $token): ?OnboardingToken
+    {
+        return OnboardingToken::with('candidate.company')
+            ->where('token', $token)
+            ->orWhere('token_hash', hash('sha256', $token))
+            ->first();
+    }
+
+    /**
+     * Metadata definitions for all onboarding portal documents.
+     *
+     * @return array<string, array{title: string, is_mandatory: bool, extensions: array<int, string>}>
+     */
+    private function portalDocumentDefinitions(): array
+    {
+        return [
+            'aadhaar_card' => ['title' => 'Aadhaar Card', 'is_mandatory' => true, 'extensions' => ['pdf', 'jpg', 'jpeg', 'png']],
+            'digital_signature' => ['title' => 'Digital Signature', 'is_mandatory' => true, 'extensions' => ['pdf', 'jpg', 'jpeg', 'png']],
+            'passport_photo' => ['title' => 'Passport Size Photograph', 'is_mandatory' => true, 'extensions' => ['jpg', 'jpeg', 'png']],
+            'pan_card' => ['title' => 'PAN Card Copy', 'is_mandatory' => false, 'extensions' => ['pdf', 'jpg', 'jpeg', 'png']],
+            'bank_passbook' => ['title' => 'Bank Passbook Copy', 'is_mandatory' => false, 'extensions' => ['pdf', 'jpg', 'jpeg', 'png']],
+            'cancelled_cheque' => ['title' => 'Cancelled Cheque', 'is_mandatory' => false, 'extensions' => ['pdf', 'jpg', 'jpeg', 'png']],
+            'salary_slips' => ['title' => "Last 3 Months' Salary Slips", 'is_mandatory' => false, 'extensions' => ['pdf']],
+        ];
+    }
+
+    /**
+     * Resolve verified pre-uploaded temporary files from session or signed request tokens.
+     *
+     * @return array<string, array<string, mixed>>
+     */
+    private function collectVerifiedPortalTempDocs(Request $request, Candidate $candidate): array
+    {
+        $verified = [];
+        $sessionDocs = session("portal_temp_docs.{$candidate->id}", []);
+        $submittedTokens = (array) $request->input('temp_doc_tokens', []);
+
+        foreach (array_keys($this->portalDocumentDefinitions()) as $field) {
+            if (! empty($submittedTokens[$field]) && is_string($submittedTokens[$field])) {
+                $payload = $this->decryptPortalTempToken($submittedTokens[$field], $candidate->id, $field);
+                if ($payload && Storage::disk('local')->exists($payload['file_path'])) {
+                    $payload['temp_token'] = $submittedTokens[$field];
+                    $verified[$field] = $payload;
+
+                    continue;
+                }
+            }
+
+            if (! empty($sessionDocs[$field]['file_path']) && Storage::disk('local')->exists($sessionDocs[$field]['file_path'])) {
+                $verified[$field] = $sessionDocs[$field];
+            }
+        }
+
+        return $verified;
+    }
+
+    /**
+     * Decrypt and verify an encrypted temp-upload payload for a specific candidate and slot.
+     *
+     * @return array<string, mixed>|null
+     */
+    private function decryptPortalTempToken(string $encryptedToken, int $candidateId, string $docType): ?array
+    {
+        try {
+            $decoded = json_decode(Crypt::decryptString($encryptedToken), true, 512, JSON_THROW_ON_ERROR);
+
+            if (! is_array($decoded)) {
+                return null;
+            }
+
+            if ((int) ($decoded['candidate_id'] ?? 0) !== $candidateId || ($decoded['document_type'] ?? '') !== $docType) {
+                return null;
+            }
+
+            if ((int) ($decoded['expires_at'] ?? 0) < Carbon::now()->timestamp) {
+                return null;
+            }
+
+            if (empty($decoded['file_path']) || ! is_string($decoded['file_path'])) {
+                return null;
+            }
+
+            return $decoded;
+        } catch (\Throwable) {
+            return null;
+        }
     }
 
     /**
