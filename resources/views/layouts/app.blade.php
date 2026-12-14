@@ -93,7 +93,15 @@
 
                 @if (auth()->user()->isTenantAdmin() && auth()->user()->tenant?->allow_multiple_companies)
                     <a href="{{ route('tenant.companies.index') }}" class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl transition-colors {{ request()->routeIs('tenant.companies.*') ? 'bg-blue-600 text-white shadow-sm shadow-blue-500/20 font-bold' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900' }}">
-                        <span class="text-base">🏢</span>
+                        <svg class="w-4 h-4 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M6 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18Z"/>
+                            <path d="M6 12H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2"/>
+                            <path d="M18 9h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2"/>
+                            <path d="M10 6h4"/>
+                            <path d="M10 10h4"/>
+                            <path d="M10 14h4"/>
+                            <path d="M10 18h4"/>
+                        </svg>
                         <span>Company Management</span>
                     </a>
                 @endif
