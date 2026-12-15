@@ -306,6 +306,34 @@ class OnboardingPortalResilienceTest extends TestCase
             ]);
     }
 
+    public function test_aadhaar_signature_and_passport_photo_remain_visible_as_optional_and_form_submits_without_them(): void
+    {
+        $page = $this->get(route('portal.show', ['token' => $this->rawToken]));
+        $page->assertOk();
+        $page->assertSee('Aadhaar Card (Front & Back) <span class="text-muted small">(Optional)</span>', false);
+        $page->assertSee('Digital Signature <span class="text-muted small">(Optional)</span>', false);
+        $page->assertSee('Passport Size Photograph <span class="text-muted small">(Optional)</span>', false);
+
+        $submit = $this->postJson(route('portal.submit', ['token' => $this->rawToken]), [
+            'role_id' => $this->role->id,
+            'full_name' => 'Meera Nair',
+            'date_of_birth' => '1994-05-15',
+            'gender' => 'Female',
+            'mobile' => '9876543210',
+            'email' => 'meera.nair@example.com',
+            'current_address' => 'Viman Nagar, Pune',
+            'permanent_address' => 'Kochi, Kerala',
+            'highest_education' => 'Diploma',
+            'aadhaar_number' => '123456789012',
+            'declaration_accepted' => '1',
+        ]);
+
+        $submit->assertOk();
+        $submit->assertJson(['success' => true]);
+        $this->assertTrue((bool) $this->candidate->fresh()->form_locked);
+        $this->assertSame(0, OnboardingDocument::where('candidate_id', $this->candidate->id)->count());
+    }
+
     private function uploadTempDoc(string $docType, string $filename, string $mime): string
     {
         $res = $this->postJson(route('portal.temp_upload', ['token' => $this->rawToken]), [

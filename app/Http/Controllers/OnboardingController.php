@@ -1433,15 +1433,8 @@ class OnboardingController extends Controller
             throw ValidationException::withMessages($fileErrors);
         }
 
-        // Check if candidate already has uploaded files (reopened form or temp-uploaded slots)
+        // Resolve any verified pre-uploaded temporary files (direct uploads remain optional)
         $verifiedTempDocs = $this->collectVerifiedPortalTempDocs($request, $candidate);
-        $hasExistingAadhaar = $candidate->documents()->where('document_type', 'aadhaar_card')->exists()
-            || isset($verifiedTempDocs['aadhaar_card']);
-        $hasExistingSignature = $candidate->documents()->where('document_type', 'digital_signature')->exists()
-            || isset($verifiedTempDocs['digital_signature']);
-        $hasExistingPhoto = $candidate->documents()->where('document_type', 'passport_photo')->exists()
-            || ! empty($candidate->photo_path)
-            || isset($verifiedTempDocs['passport_photo']);
 
         $isSaparito = str_contains(strtolower($company->name), 'saparito');
 
@@ -1478,10 +1471,10 @@ class OnboardingController extends Controller
             'has_work_experience' => 'nullable|boolean',
             'declaration_accepted' => 'accepted',
 
-            // Files
-            'aadhaar_card' => ($hasExistingAadhaar ? 'nullable' : 'required').'|file|mimes:pdf,jpg,jpeg,png|max:5120',
-            'digital_signature' => ($hasExistingSignature ? 'nullable' : 'required').'|file|mimes:pdf,jpg,jpeg,png|max:5120',
-            'passport_photo' => ($hasExistingPhoto ? 'nullable' : 'required').'|file|mimes:jpg,jpeg,png|max:5120',
+            // Files (all optional; formats & max sizes still enforced when provided)
+            'aadhaar_card' => 'nullable|file|mimes:pdf,jpg,jpeg,png|max:5120',
+            'digital_signature' => 'nullable|file|mimes:pdf,jpg,jpeg,png|max:5120',
+            'passport_photo' => 'nullable|file|mimes:jpg,jpeg,png|max:5120',
             'pan_card' => 'nullable|file|mimes:pdf,jpg,jpeg,png|max:5120',
             'bank_passbook' => 'nullable|file|mimes:pdf,jpg,jpeg,png|max:5120',
             'cancelled_cheque' => 'nullable|file|mimes:pdf,jpg,jpeg,png|max:5120',
@@ -1760,9 +1753,9 @@ class OnboardingController extends Controller
     private function portalDocumentDefinitions(): array
     {
         return [
-            'aadhaar_card' => ['title' => 'Aadhaar Card', 'is_mandatory' => true, 'extensions' => ['pdf', 'jpg', 'jpeg', 'png']],
-            'digital_signature' => ['title' => 'Digital Signature', 'is_mandatory' => true, 'extensions' => ['pdf', 'jpg', 'jpeg', 'png']],
-            'passport_photo' => ['title' => 'Passport Size Photograph', 'is_mandatory' => true, 'extensions' => ['jpg', 'jpeg', 'png']],
+            'aadhaar_card' => ['title' => 'Aadhaar Card', 'is_mandatory' => false, 'extensions' => ['pdf', 'jpg', 'jpeg', 'png']],
+            'digital_signature' => ['title' => 'Digital Signature', 'is_mandatory' => false, 'extensions' => ['pdf', 'jpg', 'jpeg', 'png']],
+            'passport_photo' => ['title' => 'Passport Size Photograph', 'is_mandatory' => false, 'extensions' => ['jpg', 'jpeg', 'png']],
             'pan_card' => ['title' => 'PAN Card Copy', 'is_mandatory' => false, 'extensions' => ['pdf', 'jpg', 'jpeg', 'png']],
             'bank_passbook' => ['title' => 'Bank Passbook Copy', 'is_mandatory' => false, 'extensions' => ['pdf', 'jpg', 'jpeg', 'png']],
             'cancelled_cheque' => ['title' => 'Cancelled Cheque', 'is_mandatory' => false, 'extensions' => ['pdf', 'jpg', 'jpeg', 'png']],

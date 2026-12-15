@@ -340,17 +340,17 @@ class EmployeeOnboardingMultiCompanyTest extends TestCase
         $this->assertDatabaseHas('onboarding_documents', [
             'candidate_id' => $candidate->id,
             'document_type' => 'aadhaar_card',
-            'is_mandatory' => true,
+            'is_mandatory' => false,
         ]);
         $this->assertDatabaseHas('onboarding_documents', [
             'candidate_id' => $candidate->id,
             'document_type' => 'digital_signature',
-            'is_mandatory' => true,
+            'is_mandatory' => false,
         ]);
         $this->assertDatabaseHas('onboarding_documents', [
             'candidate_id' => $candidate->id,
             'document_type' => 'passport_photo',
-            'is_mandatory' => true,
+            'is_mandatory' => false,
         ]);
     }
 

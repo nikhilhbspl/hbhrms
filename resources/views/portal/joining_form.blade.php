@@ -671,10 +671,10 @@
                 </div>
 
                 <!-- ========================================================================= -->
-                <!-- SECTION E: MANDATORY & OPTIONAL DOCUMENT UPLOADS                          -->
+                <!-- SECTION E: DOCUMENT UPLOADS (OPTIONAL)                                    -->
                 <!-- ========================================================================= -->
                 <div class="section-title mt-5">
-                    <span>📄</span> Section E: Mandatory & Document Uploads
+                    <span>📄</span> Section E: Document Uploads
                 </div>
                 <p class="text-muted small mb-4">
                     Please upload clear scanned copies or legible photographs. Supported formats: <strong>PDF, JPG, JPEG, PNG</strong> (Max file size: 5 MB each).
@@ -682,11 +682,11 @@
 
                 <div class="row g-4 mb-4">
 
-                    <!-- 1. Aadhaar Card (MANDATORY *) -->
+                    <!-- 1. Aadhaar Card (OPTIONAL) -->
                     <div class="col-md-6">
-                        <div class="upload-box border-primary-subtle bg-primary-subtle/10" id="box_aadhaar_card">
+                        <div class="upload-box" id="box_aadhaar_card">
                             <label for="aadhaar_card" class="form-label fw-bold d-block mb-1">
-                                Aadhaar Card (Front & Back) <span class="required-star">* Mandatory</span>
+                                Aadhaar Card (Front & Back) <span class="text-muted small">(Optional)</span>
                             </label>
                             <p class="text-muted small mb-2">Upload in PDF, JPG, JPEG, or PNG format</p>
                             
@@ -698,7 +698,6 @@
                                    accept=".pdf,.jpg,.jpeg,.png"
                                    data-doc-label="Aadhaar Card"
                                    data-doc-existing="{{ $existingAadhaar ? '1' : '0' }}"
-                                   {{ ($existingAadhaar || $hasTempAadhaar) ? '' : 'required' }} 
                                    onchange="handlePortalFileSelect(this, 'aadhaar_card')">
                             
                             @if ($existingAadhaar)
@@ -718,11 +717,11 @@
                         </div>
                     </div>
 
-                    <!-- 2. Digital Signature (MANDATORY *) -->
+                    <!-- 2. Digital Signature (OPTIONAL) -->
                     <div class="col-md-6">
-                        <div class="upload-box border-primary-subtle bg-primary-subtle/10" id="box_digital_signature">
+                        <div class="upload-box" id="box_digital_signature">
                             <label for="digital_signature" class="form-label fw-bold d-block mb-1">
-                                Digital Signature <span class="required-star">* Mandatory</span>
+                                Digital Signature <span class="text-muted small">(Optional)</span>
                             </label>
                             <p class="text-muted small mb-2">Signed document or signature image (PDF, JPG, JPEG, or PNG)</p>
                             
@@ -734,7 +733,6 @@
                                    accept=".pdf,.jpg,.jpeg,.png"
                                    data-doc-label="Digital Signature"
                                    data-doc-existing="{{ $existingSignature ? '1' : '0' }}"
-                                   {{ ($existingSignature || $hasTempSignature) ? '' : 'required' }} 
                                    onchange="handlePortalFileSelect(this, 'digital_signature')">
                             
                             @if ($existingSignature)
@@ -754,11 +752,11 @@
                         </div>
                     </div>
 
-                    <!-- 3. Passport Size Photograph (MANDATORY *) -->
+                    <!-- 3. Passport Size Photograph (OPTIONAL) -->
                     <div class="col-md-6">
-                        <div class="upload-box border-primary-subtle bg-primary-subtle/10" id="box_passport_photo">
+                        <div class="upload-box" id="box_passport_photo">
                             <label for="passport_photo" class="form-label fw-bold d-block mb-1">
-                                Passport Size Photograph <span class="required-star">* Mandatory</span>
+                                Passport Size Photograph <span class="text-muted small">(Optional)</span>
                             </label>
                             <p class="text-muted small mb-2">Formal colour photograph (JPG, JPEG, or PNG only)</p>
                             
@@ -770,7 +768,6 @@
                                    accept=".jpg,.jpeg,.png"
                                    data-doc-label="Passport Size Photograph"
                                    data-doc-existing="{{ $existingPhoto ? '1' : '0' }}"
-                                   {{ ($existingPhoto || $hasTempPhoto) ? '' : 'required' }} 
                                    onchange="handlePortalFileSelect(this, 'passport_photo')">
                             
                             @if ($existingPhoto)
@@ -1011,9 +1008,9 @@
         draftKey: @json('onboarding_draft_' . hash('sha256', (string) $token)),
         hasServerErrors: @json($errors->any() || session()->has('portal_error')),
         docRules: {
-            aadhaar_card: { label: 'Aadhaar Card', required: true, exts: ['pdf', 'jpg', 'jpeg', 'png'] },
-            digital_signature: { label: 'Digital Signature', required: true, exts: ['pdf', 'jpg', 'jpeg', 'png'] },
-            passport_photo: { label: 'Passport Size Photograph', required: true, exts: ['jpg', 'jpeg', 'png'] },
+            aadhaar_card: { label: 'Aadhaar Card', required: false, exts: ['pdf', 'jpg', 'jpeg', 'png'] },
+            digital_signature: { label: 'Digital Signature', required: false, exts: ['pdf', 'jpg', 'jpeg', 'png'] },
+            passport_photo: { label: 'Passport Size Photograph', required: false, exts: ['jpg', 'jpeg', 'png'] },
             pan_card: { label: 'PAN Card Copy', required: false, exts: ['pdf', 'jpg', 'jpeg', 'png'] },
             bank_passbook: { label: 'Bank Passbook Copy', required: false, exts: ['pdf', 'jpg', 'jpeg', 'png'] },
             cancelled_cheque: { label: 'Cancelled Cheque', required: false, exts: ['pdf', 'jpg', 'jpeg', 'png'] },
