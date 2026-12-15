@@ -20,6 +20,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
@@ -1225,7 +1226,8 @@ class OnboardingController extends Controller
             ], 422);
         }
 
-        if ($file->getSize() > 5120 * 1024) {
+        $sizeBytes = (int) ($file->getSize() ?: 0);
+        if ($sizeBytes > 5120 * 1024) {
             return response()->json([
                 'success' => false,
                 'document_type' => $docType,
@@ -1234,32 +1236,25 @@ class OnboardingController extends Controller
         }
 
         try {
+            $originalName = $file->getClientOriginalName();
+            $mimeType = $this->resolveSafeUploadMimeType($file);
             $tempFilename = "{$docType}_".Str::random(24).'.'.$ext;
-            $tempPath = $file->storeAs("onboarding_temp/{$candidate->id}", $tempFilename, 'local');
+            $relativePath = "onboarding_temp/{$candidate->id}/{$tempFilename}";
+            $tempPath = $this->persistPortalUploadedFile($file, $relativePath);
 
             if (! $tempPath) {
-                throw new \RuntimeException('Failed to write temporary document to local storage.');
+                throw new \RuntimeException('Failed to write temporary document to storage.');
             }
 
-            $originalName = $file->getClientOriginalName();
-            $sizeBytes = (int) $file->getSize();
-            $mimeType = $file->getMimeType() ?: ($file->getClientMimeType() ?: 'application/octet-stream');
             $sizeFormatted = $sizeBytes >= 1048576
                 ? number_format($sizeBytes / 1048576, 2).' MB'
                 : number_format($sizeBytes / 1024, 1).' KB';
 
-            // Delete previous temporary file for this slot if replaced
-            $sessionKey = "portal_temp_docs.{$candidate->id}";
-            $existingSessionDocs = session($sessionKey, []);
-            if (! empty($existingSessionDocs[$docType]['file_path']) && Storage::disk('local')->exists($existingSessionDocs[$docType]['file_path'])) {
-                Storage::disk('local')->delete($existingSessionDocs[$docType]['file_path']);
-            }
-
             $previousToken = (string) $request->input('previous_temp_token', '');
             if ($previousToken !== '') {
                 $previousPayload = $this->decryptPortalTempToken($previousToken, $candidate->id, $docType);
-                if ($previousPayload && $previousPayload['file_path'] !== $tempPath && Storage::disk('local')->exists($previousPayload['file_path'])) {
-                    Storage::disk('local')->delete($previousPayload['file_path']);
+                if ($previousPayload && $previousPayload['file_path'] !== $tempPath) {
+                    $this->deletePortalStoredFile($previousPayload['file_path']);
                 }
             }
 
@@ -1277,8 +1272,21 @@ class OnboardingController extends Controller
             $tempToken = Crypt::encryptString(json_encode($payload, JSON_THROW_ON_ERROR));
             $payload['temp_token'] = $tempToken;
 
-            $existingSessionDocs[$docType] = $payload;
-            session([$sessionKey => $existingSessionDocs]);
+            try {
+                $sessionKey = "portal_temp_docs.{$candidate->id}";
+                $existingSessionDocs = session($sessionKey, []);
+                if (! empty($existingSessionDocs[$docType]['file_path']) && $existingSessionDocs[$docType]['file_path'] !== $tempPath) {
+                    $this->deletePortalStoredFile($existingSessionDocs[$docType]['file_path']);
+                }
+                $existingSessionDocs[$docType] = $payload;
+                session([$sessionKey => $existingSessionDocs]);
+            } catch (\Throwable $sessionEx) {
+                Log::warning('Onboarding portal session temp metadata update skipped; signed token still active', [
+                    'candidate_id' => $candidate->id,
+                    'document_type' => $docType,
+                    'exception' => $sessionEx->getMessage(),
+                ]);
+            }
 
             return response()->json([
                 'success' => true,
@@ -1327,8 +1335,8 @@ class OnboardingController extends Controller
         $sessionKey = "portal_temp_docs.{$candidate->id}";
         $existingSessionDocs = session($sessionKey, []);
 
-        if (! empty($existingSessionDocs[$docType]['file_path']) && Storage::disk('local')->exists($existingSessionDocs[$docType]['file_path'])) {
-            Storage::disk('local')->delete($existingSessionDocs[$docType]['file_path']);
+        if (! empty($existingSessionDocs[$docType]['file_path'])) {
+            $this->deletePortalStoredFile($existingSessionDocs[$docType]['file_path']);
         }
         unset($existingSessionDocs[$docType]);
         session([$sessionKey => $existingSessionDocs]);
@@ -1336,8 +1344,8 @@ class OnboardingController extends Controller
         $tempToken = (string) $request->input('temp_token', '');
         if ($tempToken !== '') {
             $payload = $this->decryptPortalTempToken($tempToken, $candidate->id, $docType);
-            if ($payload && Storage::disk('local')->exists($payload['file_path'])) {
-                Storage::disk('local')->delete($payload['file_path']);
+            if ($payload) {
+                $this->deletePortalStoredFile($payload['file_path']);
             }
         }
 
@@ -1612,17 +1620,22 @@ class OnboardingController extends Controller
                     if ($request->hasFile($field)) {
                         $file = $request->file($field);
                         $originalName = $file->getClientOriginalName();
-                        $mimeType = $file->getClientMimeType();
+                        $mimeType = $this->resolveSafeUploadMimeType($file);
                         $size = $file->getSize();
                         $safeFileName = $field.'_'.time().'_'.Str::random(10).'.'.$file->getClientOriginalExtension();
-                        $storedPath = $file->storeAs($uploadDir, $safeFileName, 'local');
+                        $relativeDest = "{$uploadDir}/{$safeFileName}";
+                        $storedPath = $this->persistPortalUploadedFile($file, $relativeDest);
+
+                        if (! $storedPath) {
+                            throw new \RuntimeException("Unable to store uploaded document [{$field}].");
+                        }
                     } elseif (isset($verifiedTempDocs[$field])) {
                         $temp = $verifiedTempDocs[$field];
                         $ext = pathinfo((string) $temp['file_path'], PATHINFO_EXTENSION) ?: 'bin';
                         $safeFileName = $field.'_'.time().'_'.Str::random(10).'.'.$ext;
                         $candidateDest = "{$uploadDir}/{$safeFileName}";
 
-                        if (! Storage::disk('local')->copy($temp['file_path'], $candidateDest)) {
+                        if (! $this->promotePortalStoredFile($temp['file_path'], $candidateDest)) {
                             throw new \RuntimeException("Unable to finalize uploaded document [{$field}].");
                         }
 
@@ -1678,9 +1691,7 @@ class OnboardingController extends Controller
             });
         } catch (\Throwable $e) {
             foreach ($createdPermanentPaths as $orphanPath) {
-                if (Storage::disk('local')->exists($orphanPath)) {
-                    Storage::disk('local')->delete($orphanPath);
-                }
+                $this->deletePortalStoredFile($orphanPath);
             }
 
             Log::error('Onboarding portal joining form submission failed', [
@@ -1708,8 +1719,8 @@ class OnboardingController extends Controller
 
         // Remove temporary files ONLY after DB commit succeeded
         foreach ($verifiedTempDocs as $temp) {
-            if (! empty($temp['file_path']) && Storage::disk('local')->exists($temp['file_path'])) {
-                Storage::disk('local')->delete($temp['file_path']);
+            if (! empty($temp['file_path'])) {
+                $this->deletePortalStoredFile($temp['file_path']);
             }
         }
         session()->forget("portal_temp_docs.{$candidate->id}");
@@ -1773,7 +1784,7 @@ class OnboardingController extends Controller
         foreach (array_keys($this->portalDocumentDefinitions()) as $field) {
             if (! empty($submittedTokens[$field]) && is_string($submittedTokens[$field])) {
                 $payload = $this->decryptPortalTempToken($submittedTokens[$field], $candidate->id, $field);
-                if ($payload && Storage::disk('local')->exists($payload['file_path'])) {
+                if ($payload && $this->portalStoredFileExists($payload['file_path'])) {
                     $payload['temp_token'] = $submittedTokens[$field];
                     $verified[$field] = $payload;
 
@@ -1781,12 +1792,139 @@ class OnboardingController extends Controller
                 }
             }
 
-            if (! empty($sessionDocs[$field]['file_path']) && Storage::disk('local')->exists($sessionDocs[$field]['file_path'])) {
+            if (! empty($sessionDocs[$field]['file_path']) && $this->portalStoredFileExists($sessionDocs[$field]['file_path'])) {
                 $verified[$field] = $sessionDocs[$field];
             }
         }
 
         return $verified;
+    }
+
+    /**
+     * Safely resolve MIME type even on servers without ext-fileinfo or with strict tmp permissions.
+     */
+    private function resolveSafeUploadMimeType(UploadedFile $file): string
+    {
+        $clientMime = $file->getClientMimeType();
+
+        try {
+            $guessed = $file->getMimeType();
+            if (is_string($guessed) && $guessed !== '') {
+                return $guessed;
+            }
+        } catch (\Throwable) {
+            // Safely fall back when php_fileinfo is missing or restricted
+        }
+
+        return is_string($clientMime) && $clientMime !== '' ? $clientMime : 'application/octet-stream';
+    }
+
+    /**
+     * Persist an uploaded portal file to the private local disk with a safe fallback to storage/app.
+     */
+    private function persistPortalUploadedFile(UploadedFile $file, string $relativePath): ?string
+    {
+        $directory = trim(dirname($relativePath), './\\');
+        $filename = basename($relativePath);
+
+        try {
+            $stored = $file->storeAs($directory, $filename, 'local');
+            if (is_string($stored) && $stored !== '' && Storage::disk('local')->exists($stored)) {
+                return $stored;
+            }
+        } catch (\Throwable) {
+            // Fall through to stream/binary write fallback
+        }
+
+        $realPath = $file->getRealPath();
+        $contents = $realPath && is_readable($realPath) ? file_get_contents($realPath) : false;
+        if ($contents === false) {
+            return null;
+        }
+
+        try {
+            Storage::disk('local')->makeDirectory($directory);
+            if (Storage::disk('local')->put($relativePath, $contents)) {
+                return $relativePath;
+            }
+        } catch (\Throwable) {
+            // Fall through to storage_path('app') fallback
+        }
+
+        $fallbackPath = storage_path('app/'.$relativePath);
+        $fallbackDir = dirname($fallbackPath);
+        if (! is_dir($fallbackDir) && ! @mkdir($fallbackDir, 0775, true) && ! is_dir($fallbackDir)) {
+            return null;
+        }
+
+        return @file_put_contents($fallbackPath, $contents) !== false ? $relativePath : null;
+    }
+
+    /**
+     * Check whether a stored portal file exists on local disk or legacy app storage fallback.
+     */
+    private function portalStoredFileExists(string $relativePath): bool
+    {
+        return Storage::disk('local')->exists($relativePath) || file_exists(storage_path('app/'.$relativePath));
+    }
+
+    /**
+     * Delete a stored portal file from local disk or legacy app storage fallback.
+     */
+    private function deletePortalStoredFile(string $relativePath): void
+    {
+        if (Storage::disk('local')->exists($relativePath)) {
+            Storage::disk('local')->delete($relativePath);
+        }
+
+        $fallbackPath = storage_path('app/'.$relativePath);
+        if (file_exists($fallbackPath)) {
+            @unlink($fallbackPath);
+        }
+    }
+
+    /**
+     * Copy a stored temporary document into permanent onboarding document storage.
+     */
+    private function promotePortalStoredFile(string $sourceRelativePath, string $destRelativePath): bool
+    {
+        if (Storage::disk('local')->exists($sourceRelativePath)) {
+            try {
+                if (Storage::disk('local')->copy($sourceRelativePath, $destRelativePath)) {
+                    return true;
+                }
+            } catch (\Throwable) {
+                // Fall through to binary copy
+            }
+        }
+
+        $contents = null;
+        if (Storage::disk('local')->exists($sourceRelativePath)) {
+            $contents = Storage::disk('local')->get($sourceRelativePath);
+        } elseif (file_exists(storage_path('app/'.$sourceRelativePath))) {
+            $contents = file_get_contents(storage_path('app/'.$sourceRelativePath));
+        }
+
+        if (! is_string($contents)) {
+            return false;
+        }
+
+        try {
+            Storage::disk('local')->makeDirectory(trim(dirname($destRelativePath), './\\'));
+            if (Storage::disk('local')->put($destRelativePath, $contents)) {
+                return true;
+            }
+        } catch (\Throwable) {
+            // Fall through to storage_path('app') fallback
+        }
+
+        $fallbackDest = storage_path('app/'.$destRelativePath);
+        $fallbackDir = dirname($fallbackDest);
+        if (! is_dir($fallbackDir) && ! @mkdir($fallbackDir, 0775, true) && ! is_dir($fallbackDir)) {
+            return false;
+        }
+
+        return @file_put_contents($fallbackDest, $contents) !== false;
     }
 
     /**
