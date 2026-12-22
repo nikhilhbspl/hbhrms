@@ -137,6 +137,8 @@ Route::middleware(['auth'])->group(function () {
     // Attendance Management Module (Admin, HR & Employee Workspace)
     Route::prefix('attendance')->name('attendance.')->group(function () {
         Route::get('/dashboard', [AttendanceController::class, 'dashboard'])->name('dashboard')->middleware('permission:attendance.view|attendance.view_all');
+        Route::get('/dashboard/category-employees', [AttendanceController::class, 'categoryEmployees'])->name('dashboard.category')->middleware('permission:attendance.view|attendance.view_all');
+        Route::get('/employees/{employee}/photo', [AttendanceController::class, 'employeePhoto'])->name('employees.photo')->middleware('permission:attendance.view|attendance.view_all');
         Route::get('/export/daily', [AttendanceController::class, 'exportDaily'])->name('export.daily')->middleware('permission:attendance.export');
         Route::get('/records/{record}', [AttendanceController::class, 'showRecord'])->name('records.show')->middleware('permission:attendance.view|attendance.view_all');
         Route::get('/records/{record}/photo/{type}', [AttendanceController::class, 'viewPhoto'])->name('photo')->middleware('permission:attendance.view|attendance.view_all');

@@ -83,50 +83,80 @@
         @endcan
     </div>
 
-    <!-- Summary Metrics Cards -->
+    <!-- Summary Metrics Cards (Clickable) -->
     <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3.5">
         
         <!-- Total Staff -->
-        <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-2xs space-y-1">
-            <span class="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">Total Staff</span>
+        <button type="button"
+                @click="openCategoryModal('total')"
+                class="group text-left bg-white rounded-2xl p-4 border border-slate-200 hover:border-slate-400 hover:shadow-md shadow-2xs space-y-1 transition-all cursor-pointer focus:outline-none focus:ring-2 focus:ring-slate-400/30">
+            <div class="flex items-center justify-between gap-1">
+                <span class="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">Total Staff</span>
+                <svg class="w-3.5 h-3.5 text-slate-300 group-hover:text-slate-600 group-hover:translate-x-0.5 transition-all" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
+            </div>
             <div class="text-2xl font-black text-slate-900">{{ $metrics['total_employees'] }}</div>
-            <span class="text-[10px] text-slate-400">Active roster</span>
-        </div>
+            <span class="text-[10px] text-slate-400 block">Active roster</span>
+        </button>
 
         <!-- Present Today -->
-        <div class="bg-white rounded-2xl p-4 border border-emerald-100 shadow-2xs space-y-1">
-            <span class="text-[11px] font-bold text-emerald-600 uppercase tracking-wider block">Present Today</span>
+        <button type="button"
+                @click="openCategoryModal('present')"
+                class="group text-left bg-white rounded-2xl p-4 border border-emerald-100 hover:border-emerald-300 hover:shadow-md shadow-2xs space-y-1 transition-all cursor-pointer focus:outline-none focus:ring-2 focus:ring-emerald-500/25">
+            <div class="flex items-center justify-between gap-1">
+                <span class="text-[11px] font-bold text-emerald-600 uppercase tracking-wider block">Present Today</span>
+                <svg class="w-3.5 h-3.5 text-emerald-300 group-hover:text-emerald-600 group-hover:translate-x-0.5 transition-all" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
+            </div>
             <div class="text-2xl font-black text-emerald-700">{{ $metrics['present_today'] }}</div>
-            <span class="text-[10px] text-emerald-600 font-semibold">Marked attendance</span>
-        </div>
+            <span class="text-[10px] text-emerald-600 font-semibold block">Marked attendance</span>
+        </button>
 
         <!-- Absent Today -->
-        <div class="bg-white rounded-2xl p-4 border border-rose-100 shadow-2xs space-y-1">
-            <span class="text-[11px] font-bold text-rose-600 uppercase tracking-wider block">Absent</span>
+        <button type="button"
+                @click="openCategoryModal('absent')"
+                class="group text-left bg-white rounded-2xl p-4 border border-rose-100 hover:border-rose-300 hover:shadow-md shadow-2xs space-y-1 transition-all cursor-pointer focus:outline-none focus:ring-2 focus:ring-rose-500/25">
+            <div class="flex items-center justify-between gap-1">
+                <span class="text-[11px] font-bold text-rose-600 uppercase tracking-wider block">Absent</span>
+                <svg class="w-3.5 h-3.5 text-rose-300 group-hover:text-rose-600 group-hover:translate-x-0.5 transition-all" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
+            </div>
             <div class="text-2xl font-black text-rose-700">{{ $metrics['absent_today'] }}</div>
-            <span class="text-[10px] text-rose-500 font-semibold">Not checked in</span>
-        </div>
+            <span class="text-[10px] text-rose-500 font-semibold block">Not checked in</span>
+        </button>
 
         <!-- Late Arrivals -->
-        <div class="bg-white rounded-2xl p-4 border border-amber-100 shadow-2xs space-y-1">
-            <span class="text-[11px] font-bold text-amber-600 uppercase tracking-wider block">Late Arrivals</span>
+        <button type="button"
+                @click="openCategoryModal('late')"
+                class="group text-left bg-white rounded-2xl p-4 border border-amber-100 hover:border-amber-300 hover:shadow-md shadow-2xs space-y-1 transition-all cursor-pointer focus:outline-none focus:ring-2 focus:ring-amber-500/25">
+            <div class="flex items-center justify-between gap-1">
+                <span class="text-[11px] font-bold text-amber-600 uppercase tracking-wider block">Late Arrivals</span>
+                <svg class="w-3.5 h-3.5 text-amber-300 group-hover:text-amber-600 group-hover:translate-x-0.5 transition-all" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
+            </div>
             <div class="text-2xl font-black text-amber-700">{{ $metrics['late_arrivals'] }}</div>
-            <span class="text-[10px] text-amber-600 font-semibold">Exceeded grace</span>
-        </div>
+            <span class="text-[10px] text-amber-600 font-semibold block">Exceeded grace</span>
+        </button>
 
         <!-- Currently Working -->
-        <div class="bg-white rounded-2xl p-4 border border-sky-100 shadow-2xs space-y-1">
-            <span class="text-[11px] font-bold text-sky-600 uppercase tracking-wider block">In Progress</span>
+        <button type="button"
+                @click="openCategoryModal('in_progress')"
+                class="group text-left bg-white rounded-2xl p-4 border border-sky-100 hover:border-sky-300 hover:shadow-md shadow-2xs space-y-1 transition-all cursor-pointer focus:outline-none focus:ring-2 focus:ring-sky-500/25">
+            <div class="flex items-center justify-between gap-1">
+                <span class="text-[11px] font-bold text-sky-600 uppercase tracking-wider block">In Progress</span>
+                <svg class="w-3.5 h-3.5 text-sky-300 group-hover:text-sky-600 group-hover:translate-x-0.5 transition-all" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
+            </div>
             <div class="text-2xl font-black text-sky-700">{{ $metrics['currently_working'] }}</div>
-            <span class="text-[10px] text-sky-600 font-semibold">On shift now</span>
-        </div>
+            <span class="text-[10px] text-sky-600 font-semibold block">On shift now</span>
+        </button>
 
         <!-- Geofence Exceptions -->
-        <div class="bg-white rounded-2xl p-4 border border-purple-100 shadow-2xs space-y-1">
-            <span class="text-[11px] font-bold text-purple-600 uppercase tracking-wider block">Geofence Flag</span>
+        <button type="button"
+                @click="openCategoryModal('geofence')"
+                class="group text-left bg-white rounded-2xl p-4 border border-purple-100 hover:border-purple-300 hover:shadow-md shadow-2xs space-y-1 transition-all cursor-pointer focus:outline-none focus:ring-2 focus:ring-purple-500/25">
+            <div class="flex items-center justify-between gap-1">
+                <span class="text-[11px] font-bold text-purple-600 uppercase tracking-wider block">Geofence Flag</span>
+                <svg class="w-3.5 h-3.5 text-purple-300 group-hover:text-purple-600 group-hover:translate-x-0.5 transition-all" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
+            </div>
             <div class="text-2xl font-black text-purple-700">{{ $metrics['geofence_exceptions'] }}</div>
-            <span class="text-[10px] text-purple-600 font-semibold">Requires review</span>
-        </div>
+            <span class="text-[10px] text-purple-600 font-semibold block">Requires review</span>
+        </button>
 
     </div>
 
@@ -576,6 +606,190 @@
         </div>
     </div>
 
+    <!-- MODAL 4: CATEGORY EMPLOYEE DETAILS POPUP -->
+    <div x-show="categoryModal"
+         x-cloak
+         @keydown.escape.window="categoryModal = false"
+         class="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
+         @click="categoryModal = false">
+        <div class="bg-white rounded-3xl max-w-3xl w-full shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[90vh]"
+             @click.stop>
+
+            <!-- Modal Header -->
+            <div class="px-5 py-4 sm:px-6 border-b border-slate-200 bg-slate-50/70 flex items-start justify-between gap-3">
+                <div class="min-w-0">
+                    <div class="flex items-center gap-2.5 flex-wrap">
+                        <h3 class="text-base sm:text-lg font-black text-slate-900 tracking-tight" x-text="categoryTitle"></h3>
+                        <span class="px-2.5 py-0.5 rounded-full text-xs font-extrabold border"
+                              :class="categoryBadgeClasses()"
+                              x-text="categoryTotal + (categoryTotal === 1 ? ' Employee' : ' Employees')"></span>
+                    </div>
+                    <p class="text-xs text-slate-500 mt-0.5" x-text="categorySubtitle"></p>
+                </div>
+
+                <button type="button"
+                        @click="categoryModal = false"
+                        aria-label="Close popup"
+                        class="w-8 h-8 rounded-xl bg-white hover:bg-slate-100 border border-slate-200 text-slate-500 hover:text-slate-800 flex items-center justify-center shrink-0 transition-colors cursor-pointer">
+                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
+                    </svg>
+                </button>
+            </div>
+
+            <!-- Search Bar -->
+            <div class="px-5 py-3 sm:px-6 border-b border-slate-100 bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div class="relative flex-1">
+                    <input type="text"
+                           x-model="categorySearch"
+                           @input.debounce.300ms="fetchCategoryEmployees(1)"
+                           placeholder="Search employee by name or employee code..."
+                           class="w-full pl-9 pr-8 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white">
+                    <svg class="w-4 h-4 text-slate-400 absolute left-3 top-2.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
+                    </svg>
+                    <button type="button"
+                            x-show="categorySearch.length > 0"
+                            @click="categorySearch = ''; fetchCategoryEmployees(1)"
+                            aria-label="Clear search"
+                            class="absolute right-2.5 top-2 text-slate-400 hover:text-slate-700 text-xs font-bold cursor-pointer">
+                        ✕
+                    </button>
+                </div>
+
+                <div class="text-[11px] font-semibold text-slate-500 whitespace-nowrap" x-show="!categoryLoading">
+                    <span x-show="categorySearch.trim() !== ''">
+                        Showing <span class="font-bold text-slate-800" x-text="categoryFilteredTotal"></span> of <span x-text="categoryTotal"></span>
+                    </span>
+                    <span x-show="categorySearch.trim() === '' && categoryPagination.total > 0">
+                        Showing <span x-text="categoryPagination.from"></span>–<span x-text="categoryPagination.to"></span> of <span x-text="categoryPagination.total"></span>
+                    </span>
+                </div>
+            </div>
+
+            <!-- Scrollable Content -->
+            <div class="flex-1 overflow-y-auto p-4 sm:px-6">
+                <!-- Loading State -->
+                <div x-show="categoryLoading" class="py-12 flex flex-col items-center justify-center gap-2 text-slate-500">
+                    <svg class="w-6 h-6 animate-spin text-blue-600" fill="none" viewBox="0 0 24 24">
+                        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                        <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path>
+                    </svg>
+                    <span class="text-xs font-semibold">Loading employees...</span>
+                </div>
+
+                <!-- Error State -->
+                <div x-show="!categoryLoading && categoryError" class="rounded-2xl bg-rose-50 border border-rose-200 p-4 text-center space-y-2">
+                    <p class="text-xs font-bold text-rose-700" x-text="categoryError"></p>
+                    <button type="button"
+                            @click="fetchCategoryEmployees(categoryPagination.current_page || 1)"
+                            class="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold cursor-pointer">
+                        Retry
+                    </button>
+                </div>
+
+                <!-- Empty State -->
+                <div x-show="!categoryLoading && !categoryError && categoryEmployees.length === 0"
+                     class="py-12 text-center space-y-2">
+                    <div class="w-12 h-12 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
+                        <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"/>
+                        </svg>
+                    </div>
+                    <p class="text-sm font-bold text-slate-700">No employees found in this category.</p>
+                    <button type="button"
+                            x-show="categorySearch.trim() !== ''"
+                            @click="categorySearch = ''; fetchCategoryEmployees(1)"
+                            class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer">
+                        Clear Search
+                    </button>
+                </div>
+
+                <!-- Responsive Employee Table -->
+                <div x-show="!categoryLoading && !categoryError && categoryEmployees.length > 0"
+                     class="overflow-x-auto rounded-2xl border border-slate-200">
+                    <table class="w-full text-left border-collapse text-xs">
+                        <thead>
+                            <tr class="bg-slate-50 border-b border-slate-200 text-[11px] uppercase tracking-wider text-slate-500 font-extrabold">
+                                <th class="py-3 px-4">Photo</th>
+                                <th class="py-3 px-4">Employee Code</th>
+                                <th class="py-3 px-4">Employee Name</th>
+                                <th class="py-3 px-4">Company</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-100">
+                            <template x-for="emp in categoryEmployees" :key="emp.id">
+                                <tr class="hover:bg-slate-50/80 transition-colors">
+                                    <td class="py-2.5 px-4 whitespace-nowrap">
+                                        <div class="w-9 h-9 rounded-full overflow-hidden shrink-0 border border-slate-200 bg-slate-900 flex items-center justify-center">
+                                            <template x-if="emp.photo_url">
+                                                <img :src="emp.photo_url"
+                                                     :alt="emp.full_name"
+                                                     x-on:error="emp.photo_url = null"
+                                                     class="w-full h-full object-cover">
+                                            </template>
+                                            <template x-if="!emp.photo_url">
+                                                <span class="text-[11px] font-extrabold text-white" x-text="emp.initials"></span>
+                                            </template>
+                                        </div>
+                                    </td>
+                                    <td class="py-2.5 px-4 whitespace-nowrap">
+                                        <span class="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 font-mono font-bold text-[11px]"
+                                              x-text="emp.employee_code"></span>
+                                    </td>
+                                    <td class="py-2.5 px-4">
+                                        <div class="font-bold text-slate-900" x-text="emp.full_name"></div>
+                                        <div class="text-[10px] text-slate-400" x-show="emp.department_name || emp.meta_note">
+                                            <span x-text="emp.department_name"></span>
+                                            <template x-if="emp.department_name && emp.meta_note">
+                                                <span> • </span>
+                                            </template>
+                                            <span class="text-slate-500 font-semibold" x-text="emp.meta_note"></span>
+                                        </div>
+                                    </td>
+                                    <td class="py-2.5 px-4">
+                                        <span class="inline-flex items-center px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700 border border-blue-100 font-semibold text-[11px]"
+                                              x-text="emp.company_name"></span>
+                                    </td>
+                                </tr>
+                            </template>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- Modal Footer / Pagination -->
+            <div class="px-5 py-3.5 sm:px-6 border-t border-slate-200 bg-slate-50/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div class="flex items-center gap-1.5" x-show="categoryPagination.last_page > 1">
+                    <button type="button"
+                            :disabled="categoryPagination.current_page <= 1 || categoryLoading"
+                            @click="fetchCategoryEmployees(categoryPagination.current_page - 1)"
+                            class="px-3 py-1.5 rounded-xl bg-white hover:bg-slate-100 disabled:opacity-40 border border-slate-200 text-xs font-bold text-slate-700 cursor-pointer disabled:cursor-not-allowed">
+                        Previous
+                    </button>
+                    <span class="px-2.5 text-xs font-bold text-slate-600">
+                        Page <span x-text="categoryPagination.current_page"></span> of <span x-text="categoryPagination.last_page"></span>
+                    </span>
+                    <button type="button"
+                            :disabled="categoryPagination.current_page >= categoryPagination.last_page || categoryLoading"
+                            @click="fetchCategoryEmployees(categoryPagination.current_page + 1)"
+                            class="px-3 py-1.5 rounded-xl bg-white hover:bg-slate-100 disabled:opacity-40 border border-slate-200 text-xs font-bold text-slate-700 cursor-pointer disabled:cursor-not-allowed">
+                        Next
+                    </button>
+                </div>
+
+                <div class="sm:ml-auto">
+                    <button type="button"
+                            @click="categoryModal = false"
+                            class="w-full sm:w-auto px-5 py-2 rounded-xl bg-slate-800 hover:bg-slate-900 text-white font-bold text-xs cursor-pointer transition-colors">
+                        Close
+                    </button>
+                </div>
+            </div>
+
+        </div>
+    </div>
+
 </div>
 
 <script>
@@ -589,6 +803,102 @@
             activeRecord: null,
             activeRecordId: null,
             activeRecordName: '',
+
+            categoryModal: false,
+            categoryKey: '',
+            categoryTitle: '',
+            categorySubtitle: '',
+            categoryTotal: 0,
+            categoryFilteredTotal: 0,
+            categoryEmployees: [],
+            categorySearch: '',
+            categoryLoading: false,
+            categoryError: '',
+            categoryPagination: {
+                current_page: 1,
+                last_page: 1,
+                per_page: 10,
+                total: 0,
+                from: 0,
+                to: 0,
+            },
+            filterContext: {
+                date: @json($targetDate),
+                company_id: @json($selectedCompanyId ?? 'all'),
+                location_id: @json($selectedLocationId ?? 'all'),
+                department_id: @json($selectedDeptId ?? 'all'),
+            },
+
+            categoryBadgeClasses() {
+                switch (this.categoryKey) {
+                    case 'present': return 'bg-emerald-50 text-emerald-700 border-emerald-200';
+                    case 'absent': return 'bg-rose-50 text-rose-700 border-rose-200';
+                    case 'late': return 'bg-amber-50 text-amber-700 border-amber-200';
+                    case 'in_progress': return 'bg-sky-50 text-sky-700 border-sky-200';
+                    case 'geofence': return 'bg-purple-50 text-purple-700 border-purple-200';
+                    default: return 'bg-slate-100 text-slate-800 border-slate-300';
+                }
+            },
+
+            openCategoryModal(category) {
+                const defaultTitles = {
+                    total: 'Total Staff – Employee List',
+                    present: 'Present Today – Employee List',
+                    absent: 'Absent – Employee List',
+                    late: 'Late Arrivals – Employee List',
+                    in_progress: 'In Progress – Employee List',
+                    geofence: 'Geofence Flag – Employee List',
+                };
+                this.categoryKey = category;
+                this.categoryTitle = defaultTitles[category] || 'Employee List';
+                this.categorySubtitle = 'Loading attendance details...';
+                this.categorySearch = '';
+                this.categoryEmployees = [];
+                this.categoryTotal = 0;
+                this.categoryFilteredTotal = 0;
+                this.categoryError = '';
+                this.categoryModal = true;
+                this.fetchCategoryEmployees(1);
+            },
+
+            async fetchCategoryEmployees(page = 1) {
+                if (!this.categoryKey) return;
+                this.categoryLoading = true;
+                this.categoryError = '';
+
+                try {
+                    const params = new URLSearchParams({
+                        category: this.categoryKey,
+                        date: this.filterContext.date || '',
+                        company_id: this.filterContext.company_id ?? 'all',
+                        location_id: this.filterContext.location_id ?? 'all',
+                        department_id: this.filterContext.department_id ?? 'all',
+                        search: this.categorySearch.trim(),
+                        page: String(page),
+                    });
+
+                    const res = await fetch(`{{ route('attendance.dashboard.category') }}?${params.toString()}`, {
+                        headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                    });
+                    const data = await res.json();
+
+                    if (!res.ok || !data.success) {
+                        this.categoryError = data.message || 'Unable to load employees for this category.';
+                        return;
+                    }
+
+                    this.categoryTitle = data.title;
+                    this.categorySubtitle = `${data.date_label} • ${data.company_label}`;
+                    this.categoryTotal = data.category_total;
+                    this.categoryFilteredTotal = data.filtered_total;
+                    this.categoryEmployees = Array.isArray(data.data) ? data.data : [];
+                    this.categoryPagination = data.pagination || { current_page: 1, last_page: 1, per_page: 10, total: 0, from: 0, to: 0 };
+                } catch (e) {
+                    this.categoryError = 'Could not connect to server while loading employees. Please try again.';
+                } finally {
+                    this.categoryLoading = false;
+                }
+            },
 
             async fetchRecordDetails(recordId) {
                 try {

@@ -59,9 +59,23 @@ class AttendanceController extends Controller
     }
 
     /**
-     * Centralized Attendance Monitoring & Real-time Dashboard.
+     * Resolve shared daily dashboard scoping, queries, and geofence consistency checks.
+     *
+     * @return array{
+     *     currentUser: User,
+     *     canViewAll: bool,
+     *     ownEmployee: ?Employee,
+     *     accessibleIds: array<int, int|string>,
+     *     effectiveIds: array<int, int|string>,
+     *     targetDate: string,
+     *     companyFilter: mixed,
+     *     locationFilter: mixed,
+     *     departmentFilter: mixed,
+     *     empBaseQuery: Builder,
+     *     metricsBase: Builder
+     * }
      */
-    public function dashboard(Request $request): View
+    protected function resolveDashboardScope(Request $request): array
     {
         $currentUser = Auth::user();
         $canViewAll = $this->canViewAllAttendance($currentUser);
@@ -77,8 +91,13 @@ class AttendanceController extends Controller
             ? ($requestedCompanyId ? [$requestedCompanyId] : $accessibleIds)
             : $context->filterCompanyIds($requestedCompanyId);
 
-        $isMultiCompany = $canViewAll && ($currentUser->isSuperAdmin() || $context->isConsolidated());
-        $targetDate = $request->query('date', Carbon::today()->toDateString());
+        $rawDate = (string) $request->query('date', Carbon::today()->toDateString());
+        try {
+            $targetDate = Carbon::parse($rawDate)->toDateString();
+        } catch (\Throwable) {
+            $targetDate = Carbon::today()->toDateString();
+        }
+
         $companyFilter = $currentUser->isSuperAdmin()
             ? $rawCompanyFilter
             : ($context->companyId() !== null
@@ -86,11 +105,8 @@ class AttendanceController extends Controller
                 : ($requestedCompanyId && in_array($requestedCompanyId, $accessibleIds, true) ? $requestedCompanyId : 'all'));
         $locationFilter = $request->query('location_id');
         $departmentFilter = $request->query('department_id');
-        $statusFilter = $request->query('status');
-        $shiftFilter = $request->query('shift_id');
-        $search = $request->query('search');
 
-        // Base query for employees in scope
+        // Base query for active employees in scope
         $empBaseQuery = Employee::query()
             ->whereIn('employment_status', ['active', 'confirmed', 'probation', 'notice_period']);
 
@@ -98,6 +114,8 @@ class AttendanceController extends Controller
             $empBaseQuery->where('id', $ownEmployee?->id ?? -1);
         } elseif (! empty($effectiveIds)) {
             $empBaseQuery->whereIn('company_id', $effectiveIds);
+        } else {
+            $empBaseQuery->whereRaw('1 = 0');
         }
 
         if ($canViewAll && $locationFilter && $locationFilter !== 'all') {
@@ -108,16 +126,12 @@ class AttendanceController extends Controller
             $empBaseQuery->where('department_id', $departmentFilter);
         }
 
-        $totalEmployees = (clone $empBaseQuery)->count();
-
-        // Attendance records for the selected date
-        $recordsQuery = $this->buildDailyAttendanceQuery($request);
-
         // Dynamically ensure geofence verification consistency against current location coordinates
         $recordsForDate = AttendanceRecord::with(['location', 'punches'])
             ->whereDate('attendance_date', $targetDate)
             ->whereNotIn('verification_status', ['manual_override'])
             ->when(! $currentUser->isSuperAdmin() && ! empty($effectiveIds), fn (Builder $query) => $query->whereIn('company_id', $effectiveIds))
+            ->when(! $currentUser->isSuperAdmin() && empty($effectiveIds), fn (Builder $query) => $query->whereRaw('1 = 0'))
             ->when(! $canViewAll, fn (Builder $q) => $q->where('employee_id', $ownEmployee?->id ?? -1))
             ->get();
 
@@ -125,16 +139,61 @@ class AttendanceController extends Controller
             $rec->recheckGeofenceAgainstLocation();
         }
 
-        // Metrics for dashboard summary cards
         $metricsBase = AttendanceRecord::whereDate('attendance_date', $targetDate)
             ->when(! $canViewAll, fn (Builder $q) => $q->where('employee_id', $ownEmployee?->id ?? -1))
-            ->when($canViewAll && ! empty($effectiveIds), fn (Builder $q) => $q->whereIn('company_id', $effectiveIds));
+            ->when($canViewAll && ! empty($effectiveIds), fn (Builder $q) => $q->whereIn('company_id', $effectiveIds))
+            ->when($canViewAll && empty($effectiveIds), fn (Builder $q) => $q->whereRaw('1 = 0'));
+
+        return [
+            'currentUser' => $currentUser,
+            'canViewAll' => $canViewAll,
+            'ownEmployee' => $ownEmployee,
+            'accessibleIds' => $accessibleIds,
+            'effectiveIds' => $effectiveIds,
+            'targetDate' => $targetDate,
+            'companyFilter' => $companyFilter,
+            'locationFilter' => $locationFilter,
+            'departmentFilter' => $departmentFilter,
+            'empBaseQuery' => $empBaseQuery,
+            'metricsBase' => $metricsBase,
+        ];
+    }
+
+    /**
+     * Centralized Attendance Monitoring & Real-time Dashboard.
+     */
+    public function dashboard(Request $request): View
+    {
+        $scope = $this->resolveDashboardScope($request);
+        $currentUser = $scope['currentUser'];
+        $canViewAll = $scope['canViewAll'];
+        $accessibleIds = $scope['accessibleIds'];
+        $effectiveIds = $scope['effectiveIds'];
+        $targetDate = $scope['targetDate'];
+        $companyFilter = $scope['companyFilter'];
+        $locationFilter = $scope['locationFilter'];
+        $departmentFilter = $scope['departmentFilter'];
+        $empBaseQuery = $scope['empBaseQuery'];
+        $metricsBase = $scope['metricsBase'];
+
+        $context = app(CompanyContext::class);
+        $isMultiCompany = $canViewAll && ($currentUser->isSuperAdmin() || $context->isConsolidated());
+        $statusFilter = $request->query('status');
+        $shiftFilter = $request->query('shift_id');
+        $search = $request->query('search');
+
+        $totalEmployees = (clone $empBaseQuery)->count();
+
+        // Attendance records for the selected date
+        $recordsQuery = $this->buildDailyAttendanceQuery($request);
 
         $presentCount = (clone $metricsBase)->whereIn('attendance_status', ['present', 'late', 'half_day'])->count();
         $lateCount = (clone $metricsBase)->where('check_in_status', 'late')->count();
         $inProgressCount = (clone $metricsBase)->where('attendance_status', 'in_progress')->count();
         $geofenceExceptionCount = (clone $metricsBase)->where('verification_status', 'geofence_failed')->count();
-        $absentCount = max(0, $totalEmployees - (clone $metricsBase)->count());
+        $absentCount = (clone $empBaseQuery)
+            ->whereNotIn('id', (clone $metricsBase)->select('employee_id'))
+            ->count();
 
         $attendanceRecords = $recordsQuery->latest('id')->paginate(15)->withQueryString();
 
@@ -184,6 +243,251 @@ class AttendanceController extends Controller
             'isMultiCompany' => $isMultiCompany,
             'canViewAll' => $canViewAll,
         ]);
+    }
+
+    /**
+     * Fetch paginated employee list for a clickable Attendance Dashboard summary card.
+     */
+    public function categoryEmployees(Request $request): JsonResponse
+    {
+        $category = (string) $request->query('category', '');
+        $categoryMeta = [
+            'total' => ['title' => 'Total Staff – Employee List', 'label' => 'Total Staff'],
+            'present' => ['title' => 'Present Today – Employee List', 'label' => 'Present Today'],
+            'absent' => ['title' => 'Absent – Employee List', 'label' => 'Absent'],
+            'late' => ['title' => 'Late Arrivals – Employee List', 'label' => 'Late Arrivals'],
+            'in_progress' => ['title' => 'In Progress – Employee List', 'label' => 'In Progress'],
+            'geofence' => ['title' => 'Geofence Flag – Employee List', 'label' => 'Geofence Flag'],
+        ];
+
+        if (! array_key_exists($category, $categoryMeta)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Invalid attendance summary category requested.',
+            ], 422);
+        }
+
+        $scope = $this->resolveDashboardScope($request);
+        $empBaseQuery = $scope['empBaseQuery'];
+        $metricsBase = $scope['metricsBase'];
+        $modalSearch = trim((string) $request->query('search', ''));
+        $perPage = max(5, min(25, (int) $request->query('per_page', 10)));
+
+        $isRecordBased = in_array($category, ['present', 'late', 'in_progress', 'geofence'], true);
+
+        if ($isRecordBased) {
+            $baseQuery = (clone $metricsBase);
+            match ($category) {
+                'present' => $baseQuery->whereIn('attendance_status', ['present', 'late', 'half_day']),
+                'late' => $baseQuery->where('check_in_status', 'late'),
+                'in_progress' => $baseQuery->where('attendance_status', 'in_progress'),
+                'geofence' => $baseQuery->where('verification_status', 'geofence_failed'),
+            };
+
+            $categoryTotal = (clone $baseQuery)->count();
+
+            $filteredQuery = (clone $baseQuery)
+                ->with(['employee.company', 'employee.department', 'employee.faceProfile', 'employee.candidate.documents', 'company']);
+
+            if ($modalSearch !== '') {
+                $tokens = preg_split('/\s+/', $modalSearch, -1, PREG_SPLIT_NO_EMPTY) ?: [];
+                $filteredQuery->whereHas('employee', function (Builder $empQ) use ($tokens): void {
+                    foreach ($tokens as $token) {
+                        $empQ->where(function (Builder $sub) use ($token): void {
+                            $sub->where('first_name', 'like', "%{$token}%")
+                                ->orWhere('last_name', 'like', "%{$token}%")
+                                ->orWhere('employee_code', 'like', "%{$token}%");
+                        });
+                    }
+                });
+            }
+
+            $paginator = $filteredQuery->latest('id')->paginate($perPage);
+
+            $rows = $paginator->getCollection()->map(function (AttendanceRecord $record) use ($category): ?array {
+                $employee = $record->employee;
+                if (! $employee) {
+                    return null;
+                }
+
+                return $this->formatCategoryEmployeeRow($employee, $record, $category);
+            })->filter()->values();
+        } else {
+            $baseQuery = $category === 'absent'
+                ? (clone $empBaseQuery)->whereNotIn('id', (clone $metricsBase)->select('employee_id'))
+                : (clone $empBaseQuery);
+
+            $categoryTotal = (clone $baseQuery)->count();
+
+            $filteredQuery = (clone $baseQuery)
+                ->with(['company', 'department', 'faceProfile', 'candidate.documents']);
+
+            if ($modalSearch !== '') {
+                $tokens = preg_split('/\s+/', $modalSearch, -1, PREG_SPLIT_NO_EMPTY) ?: [];
+                foreach ($tokens as $token) {
+                    $filteredQuery->where(function (Builder $sub) use ($token): void {
+                        $sub->where('first_name', 'like', "%{$token}%")
+                            ->orWhere('last_name', 'like', "%{$token}%")
+                            ->orWhere('employee_code', 'like', "%{$token}%");
+                    });
+                }
+            }
+
+            $paginator = $filteredQuery
+                ->orderBy('first_name')
+                ->orderBy('last_name')
+                ->paginate($perPage);
+
+            $rows = $paginator->getCollection()->map(
+                fn (Employee $employee): array => $this->formatCategoryEmployeeRow($employee, null, $category)
+            )->values();
+        }
+
+        $companyLabel = 'All Companies';
+        if (is_numeric($scope['companyFilter'])) {
+            $selectedComp = Company::find((int) $scope['companyFilter']);
+            if ($selectedComp) {
+                $companyLabel = $selectedComp->name;
+            }
+        } elseif (! empty($scope['effectiveIds']) && count($scope['effectiveIds']) === 1 && ! $scope['currentUser']->isSuperAdmin()) {
+            $singleComp = Company::find((int) $scope['effectiveIds'][0]);
+            if ($singleComp) {
+                $companyLabel = $singleComp->name;
+            }
+        }
+
+        return response()->json([
+            'success' => true,
+            'category' => $category,
+            'title' => $categoryMeta[$category]['title'],
+            'label' => $categoryMeta[$category]['label'],
+            'date_label' => Carbon::parse($scope['targetDate'])->format('d M Y'),
+            'company_label' => $companyLabel,
+            'category_total' => $categoryTotal,
+            'filtered_total' => $paginator->total(),
+            'data' => $rows,
+            'pagination' => [
+                'current_page' => $paginator->currentPage(),
+                'last_page' => $paginator->lastPage(),
+                'per_page' => $paginator->perPage(),
+                'total' => $paginator->total(),
+                'from' => $paginator->firstItem() ?? 0,
+                'to' => $paginator->lastItem() ?? 0,
+            ],
+        ]);
+    }
+
+    /**
+     * Stream the employee's profile photo securely for attendance dashboard popups.
+     */
+    public function employeePhoto(Employee $employee): BinaryFileResponse
+    {
+        $currentUser = Auth::user();
+        if (! $currentUser) {
+            abort(403, 'Unauthorized.');
+        }
+
+        $canViewAll = $this->canViewAllAttendance($currentUser);
+        $ownEmployee = $canViewAll ? null : $this->resolveOwnEmployee($currentUser);
+
+        if (! $canViewAll && (int) $employee->id !== (int) ($ownEmployee?->id ?? -1)) {
+            abort(403, 'Unauthorized to view this employee photo.');
+        }
+
+        if ($canViewAll && ! $currentUser->isSuperAdmin()) {
+            $accessibleIds = array_map('intval', app(CompanyContext::class)->accessibleCompanyIds());
+            if (! in_array((int) $employee->company_id, $accessibleIds, true)) {
+                abort(403, 'Unauthorized company access.');
+            }
+        }
+
+        $fullPath = $this->resolveEmployeeProfilePhotoPath($employee);
+        if (! $fullPath) {
+            abort(404, 'Employee profile photo not found.');
+        }
+
+        $mimeType = 'image/jpeg';
+        try {
+            $detectedMime = mime_content_type($fullPath);
+            if (is_string($detectedMime) && $detectedMime !== '') {
+                $mimeType = $detectedMime;
+            }
+        } catch (\Throwable) {
+            // Fall back safely when php_fileinfo is unavailable
+        }
+
+        return response()->file($fullPath, [
+            'Content-Type' => $mimeType,
+            'Cache-Control' => 'private, no-cache, must-revalidate',
+        ]);
+    }
+
+    /**
+     * Format a unified employee row payload for the Attendance Summary popup.
+     *
+     * @return array<string, mixed>
+     */
+    private function formatCategoryEmployeeRow(Employee $employee, ?AttendanceRecord $record, string $category): array
+    {
+        $firstInitial = strtoupper(substr((string) ($employee->first_name ?? ''), 0, 1));
+        $lastInitial = strtoupper(substr((string) ($employee->last_name ?? ''), 0, 1));
+        $initials = trim($firstInitial.$lastInitial) ?: 'E';
+
+        $photoUrl = $this->resolveEmployeeProfilePhotoPath($employee) !== null
+            ? route('attendance.employees.photo', $employee)
+            : null;
+
+        $metaNote = match ($category) {
+            'late' => $record?->check_in_at
+                ? 'In: '.$record->check_in_at->format('h:i A').' (+'.$record->late_formatted.')'
+                : 'Late arrival',
+            'present', 'in_progress' => $record?->check_in_at
+                ? 'Checked in at '.$record->check_in_at->format('h:i A')
+                : null,
+            'geofence' => $record?->check_in_at
+                ? 'Flagged at '.$record->check_in_at->format('h:i A')
+                : 'Requires review',
+            default => null,
+        };
+
+        return [
+            'id' => $employee->id,
+            'employee_code' => $employee->employee_code ?: '—',
+            'full_name' => $employee->full_name,
+            'initials' => $initials,
+            'company_name' => $employee->company?->name ?? $record?->company?->name ?? '—',
+            'department_name' => $employee->department_name,
+            'photo_url' => $photoUrl,
+            'meta_note' => $metaNote,
+        ];
+    }
+
+    /**
+     * Resolve readable local filesystem path for an employee's profile photo if available.
+     */
+    private function resolveEmployeeProfilePhotoPath(Employee $employee): ?string
+    {
+        $employee->loadMissing(['faceProfile', 'candidate.documents']);
+
+        $candidates = array_filter([
+            $employee->faceProfile?->sample_photo_path,
+            $employee->candidate?->photo_path,
+            $employee->candidate?->documents?->firstWhere('document_type', 'passport_photo')?->file_path,
+        ]);
+
+        foreach ($candidates as $relativePath) {
+            $localDiskPath = Storage::disk('local')->path($relativePath);
+            if (is_file($localDiskPath) && is_readable($localDiskPath)) {
+                return $localDiskPath;
+            }
+
+            $legacyAppPath = storage_path('app/'.$relativePath);
+            if (is_file($legacyAppPath) && is_readable($legacyAppPath)) {
+                return $legacyAppPath;
+            }
+        }
+
+        return null;
     }
 
     /**
