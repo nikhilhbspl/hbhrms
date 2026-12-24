@@ -199,13 +199,13 @@
                                     </svg>
                                 </span>
                                 <input id="email"
-                                       type="email"
+                                       type="text"
                                        name="email"
                                        value="{{ old('email') }}"
                                        required
                                        autofocus
-                                       autocomplete="email"
-                                       placeholder="name@company.com"
+                                       autocomplete="username"
+                                       placeholder="name@company.com or Employee ID (e.g. HT-0001)"
                                        class="w-full pl-10 pr-3.5 py-2.5 text-sm rounded-xl border {{ $errors->has('email') ? 'border-rose-400 bg-rose-50/30' : 'border-slate-200 bg-slate-50/50 hover:border-slate-300 focus:bg-white' }} text-slate-900 placeholder:text-slate-400 font-medium shadow-2xs transition-all duration-150 focus:outline-none focus:border-blue-600 focus:ring-4 focus:ring-blue-500/15">
                             </div>
                         </div>

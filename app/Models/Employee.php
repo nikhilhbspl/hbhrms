@@ -11,7 +11,9 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Schema;
 
 class Employee extends Model
 {
@@ -468,13 +470,13 @@ class Employee extends Model
             ?? CompanyLocation::where('company_id', $candidate->company_id)->first();
         $locationId = $primaryLocation?->location_id;
 
-        // Auto-provision employee kiosk user login
+        // Auto-provision employee portal & kiosk user login
         $user = User::firstOrCreate(
             ['employee_code' => $empCode],
             [
                 'name' => trim("{$candidate->first_name} ".($candidate->last_name ?? '')),
                 'email' => $officialEmail,
-                'password' => Hash::make('Password@123'),
+                'password' => Hash::make(User::DEFAULT_PORTAL_PASSWORD),
                 'must_change_password' => true,
                 'tenant_id' => $tenantId,
                 'company_id' => $candidate->company_id,
@@ -485,6 +487,15 @@ class Employee extends Model
         );
         if ($tenantId && ! $user->tenant_id) {
             $user->forceFill(['tenant_id' => $tenantId])->save();
+        }
+        if (Schema::hasTable('company_user') && $tenantId) {
+            DB::table('company_user')->insertOrIgnore([
+                'tenant_id' => $tenantId,
+                'company_id' => $candidate->company_id,
+                'user_id' => $user->id,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
         }
         app(RolePermissionService::class)->syncLegacyRole($user);
 

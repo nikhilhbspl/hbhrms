@@ -24,6 +24,11 @@ class User extends Authenticatable
     use HasFactory, HasRoles, Notifiable;
 
     /**
+     * Default password automatically assigned to newly provisioned employee/user accounts.
+     */
+    public const DEFAULT_PORTAL_PASSWORD = 'Password@123';
+
+    /**
      * Guard name for Spatie permissions.
      */
     protected string $guard_name = 'web';

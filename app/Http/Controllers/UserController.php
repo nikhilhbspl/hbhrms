@@ -165,7 +165,7 @@ class UserController extends Controller
             'name' => ['required', 'string', 'max:255'],
             'email' => ['required', 'string', 'email', 'max:255', 'unique:users,email'],
             'phone' => ['nullable', 'string', 'max:50'],
-            'password' => ['required', 'string', 'min:6'],
+            'password' => ['nullable', 'string', 'min:6'],
             'department_id' => [
                 'nullable',
                 Rule::exists('departments', 'id')->where(function ($q) use ($targetCompanyId): void {
@@ -188,15 +188,18 @@ class UserController extends Controller
         ]);
 
         $role = Role::query()->findOrFail($validated['role_id']);
+        $usedDefaultPassword = empty($validated['password']);
+        $plainPassword = $usedDefaultPassword ? User::DEFAULT_PORTAL_PASSWORD : (string) $validated['password'];
 
-        $user = DB::transaction(function () use ($validated, $targetCompanyId, $targetTenantId, $role): User {
+        $user = DB::transaction(function () use ($validated, $targetCompanyId, $targetTenantId, $role, $plainPassword, $usedDefaultPassword): User {
             $user = User::create([
                 'company_id' => $targetCompanyId,
                 'tenant_id' => $targetTenantId ?: null,
                 'name' => $validated['name'],
                 'email' => $validated['email'],
                 'phone' => $validated['phone'] ?? null,
-                'password' => Hash::make($validated['password']),
+                'password' => Hash::make($plainPassword),
+                'must_change_password' => $usedDefaultPassword,
                 'department_id' => $validated['department_id'] ?? null,
                 'role' => PermissionCatalog::legacyKeyForRoleName($role->name),
                 'is_tenant_admin' => $role->name === PermissionCatalog::TENANT_ADMIN_ROLE,
@@ -224,8 +227,12 @@ class UserController extends Controller
             return $user;
         });
 
+        $message = $usedDefaultPassword
+            ? "User '{$user->name}' created with role '{$role->name}'. Login credentials generated (Email: {$user->email}, Default Password: ".User::DEFAULT_PORTAL_PASSWORD.').'
+            : "User '{$user->name}' was successfully created with role '{$role->name}'.";
+
         return redirect()->route('users.index')
-            ->with('success', "User '{$user->name}' was successfully created with role '{$role->name}'.");
+            ->with('success', $message);
     }
 
     /**

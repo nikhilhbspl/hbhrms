@@ -64,13 +64,15 @@
                                class="w-full px-3.5 py-2.5 text-xs rounded-xl bg-slate-50 border border-slate-200 focus:outline-hidden focus:ring-2 focus:ring-blue-500 text-slate-800 font-medium">
                     </div>
 
-                    <!-- Password -->
+                    <!-- Automatic Default Password Notice -->
                     <div>
                         <label class="block text-xs font-bold text-slate-700 mb-1.5">
-                            Password <span class="text-rose-500">*</span>
+                            Initial Portal Password
                         </label>
-                        <input type="password" name="password" required minlength="6" placeholder="Minimum 6 characters"
-                               class="w-full px-3.5 py-2.5 text-xs rounded-xl bg-slate-50 border border-slate-200 focus:outline-hidden focus:ring-2 focus:ring-blue-500 text-slate-800 font-medium">
+                        <div class="px-3.5 py-2.5 text-xs rounded-xl bg-blue-50/80 border border-blue-200 text-blue-900 font-semibold flex items-center justify-between gap-2">
+                            <span>Auto-assigned: <code class="font-mono font-extrabold text-blue-700">Password@123</code></span>
+                            <span class="text-[10px] px-2 py-0.5 rounded-full bg-white text-blue-700 border border-blue-200">Changed on 1st login</span>
+                        </div>
                     </div>
                 </div>
             </div>

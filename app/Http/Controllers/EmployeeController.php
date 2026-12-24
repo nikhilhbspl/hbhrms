@@ -26,6 +26,7 @@ use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
@@ -666,14 +667,27 @@ class EmployeeController extends Controller
                 [
                     'name' => trim($validated['first_name'].' '.($validated['last_name'] ?? '')),
                     'email' => trim($validated['official_email']),
-                    'password' => Hash::make('Password@123'),
+                    'password' => Hash::make(User::DEFAULT_PORTAL_PASSWORD),
                     'must_change_password' => true,
+                    'tenant_id' => $company->tenant_id,
                     'company_id' => $company->id,
                     'department_id' => $department->id,
                     'role' => 'employee',
                     'is_active' => true,
                 ]
             );
+            if ($company->tenant_id && ! $kioskUser->tenant_id) {
+                $kioskUser->forceFill(['tenant_id' => $company->tenant_id])->save();
+            }
+            if (Schema::hasTable('company_user') && $company->tenant_id) {
+                DB::table('company_user')->insertOrIgnore([
+                    'tenant_id' => $company->tenant_id,
+                    'company_id' => $company->id,
+                    'user_id' => $kioskUser->id,
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
+            }
             app(RolePermissionService::class)->syncLegacyRole($kioskUser);
 
             // 4. Create the Employee record
@@ -742,7 +756,7 @@ class EmployeeController extends Controller
         Storage::disk('local')->deleteDirectory("temp_uploads/{$sessionId}");
 
         return redirect()->route('employees.index', ['company_id' => $company->id])
-            ->with('success', "🎉 Employee '{$employee->full_name}' ({$employee->employee_code}) enrolled successfully under {$company->name}!");
+            ->with('success', "🎉 Employee '{$employee->full_name}' ({$employee->employee_code}) enrolled successfully under {$company->name}! Portal login credentials generated (Email: {$employee->official_email} / ID: {$employee->employee_code}, Default Password: ".User::DEFAULT_PORTAL_PASSWORD.').');
     }
 
     /**
@@ -1175,7 +1189,7 @@ class EmployeeController extends Controller
         $employee = Employee::createFromCandidate($candidate);
 
         return redirect()->route('employees.show', $employee)
-            ->with('success', "🎉 Candidate '{$candidate->full_name}' was converted into Employee {$employee->employee_code}!");
+            ->with('success', "🎉 Candidate '{$candidate->full_name}' was converted into Employee {$employee->employee_code}! Login credentials generated (Email: {$employee->official_email} / ID: {$employee->employee_code}, Default Password: ".User::DEFAULT_PORTAL_PASSWORD.').');
     }
 
     /**

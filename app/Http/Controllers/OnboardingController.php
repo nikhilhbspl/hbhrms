@@ -12,6 +12,7 @@ use App\Models\OnboardingDocument;
 use App\Models\OnboardingRecord;
 use App\Models\OnboardingToken;
 use App\Models\Role;
+use App\Models\User;
 use App\Services\ExperienceLetterService;
 use App\Support\CompanyContext;
 use App\Support\PermissionCatalog;
@@ -944,7 +945,7 @@ class OnboardingController extends Controller
 
         $employee = Employee::createFromCandidate($candidate);
 
-        return redirect()->back()->with('success', "🎉 Candidate {$candidate->full_name} has been approved and enrolled as Employee ({$employee->employee_code})!");
+        return redirect()->back()->with('success', "🎉 Candidate {$candidate->full_name} has been approved and enrolled as Employee ({$employee->employee_code})! Portal login credentials generated (Email: {$employee->official_email} / ID: {$employee->employee_code}, Default Password: ".User::DEFAULT_PORTAL_PASSWORD.').');
     }
 
     /**

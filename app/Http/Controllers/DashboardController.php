@@ -429,46 +429,10 @@ class DashboardController extends Controller
             return redirect()->back()->with('info', $candidate->full_name.' is already converted as Employee: '.$existingEmp->employee_code);
         }
 
-        $nextNum = Employee::count() + 1;
-        $empCode = 'EMP'.str_pad((string) $nextNum, 4, '0', STR_PAD_LEFT);
-
-        DB::transaction(function () use ($candidate, $empCode): void {
-            Employee::create([
-                'company_id' => $candidate->company_id,
-                'candidate_id' => $candidate->id,
-                'employee_code' => $empCode,
-                'first_name' => $candidate->first_name,
-                'last_name' => $candidate->last_name,
-                'official_email' => strtolower($candidate->first_name.'.'.$candidate->last_name.'@highbrowhr.com'),
-                'personal_email' => $candidate->email,
-                'mobile' => $candidate->mobile,
-                'department_id' => $candidate->department_id,
-                'role_id' => $candidate->role_id ?? ($candidate->designation_id ? Role::where('name', Designation::find($candidate->designation_id)?->title)->value('id') : null),
-                'designation_id' => $candidate->designation_id,
-                'reporting_manager_id' => $candidate->reporting_manager_id,
-                'date_of_joining' => Carbon::now()->toDateString(),
-                'ctc' => $candidate->offered_ctc ?? 1800000,
-                'employment_status' => 'probation',
-                'pan_number' => 'ABCDE1234F',
-                'aadhaar_number' => 'XXXX-XXXX-9012',
-            ]);
-
-            $candidate->update([
-                'current_stage' => 'joined',
-                'actual_joining_date' => Carbon::now()->toDateString(),
-            ]);
-
-            CandidateStatusHistory::create([
-                'company_id' => $candidate->company_id,
-                'candidate_id' => $candidate->id,
-                'from_stage' => 'ready_to_join',
-                'to_stage' => 'joined',
-                'remarks' => "Successfully onboarded and converted to active employee (ID: {$empCode}).",
-            ]);
-        });
+        $employee = Employee::createFromCandidate($candidate);
 
         return redirect()->route('dashboard', ['view' => 'pipeline'])
-            ->with('success', "🎉 Congratulations! {$candidate->full_name} converted to Employee with ID: {$empCode}!");
+            ->with('success', "🎉 Congratulations! {$candidate->full_name} converted to Employee ({$employee->employee_code})! Portal login credentials generated (Email: {$employee->official_email} / ID: {$employee->employee_code}, Default Password: ".User::DEFAULT_PORTAL_PASSWORD.').');
     }
 
     /**

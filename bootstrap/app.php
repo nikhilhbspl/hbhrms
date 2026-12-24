@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Middleware\EnsurePasswordChanged;
 use App\Http\Middleware\EnsureSuperAdmin;
 use App\Http\Middleware\ResolveTenantCompanyContext;
 use App\Http\Middleware\SetPermissionTeamContext;
@@ -22,6 +23,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->web(append: [
             ResolveTenantCompanyContext::class,
             SetPermissionTeamContext::class,
+            EnsurePasswordChanged::class,
         ]);
 
         $middleware->prependToPriorityList(

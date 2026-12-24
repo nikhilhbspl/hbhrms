@@ -48,6 +48,9 @@ Route::get('/', [DashboardController::class, 'index'])->middleware('auth')->name
 
 // Protected HR & Admin Workspace
 Route::middleware(['auth'])->group(function () {
+    Route::get('/password/change-required', [AuthController::class, 'showForcePasswordChange'])->name('password.force.show');
+    Route::post('/password/change-required', [AuthController::class, 'updateForcePasswordChange'])->name('password.force.update');
+
     // Onboarding Management Module
     Route::prefix('onboarding')->name('onboarding.')->middleware('permission:onboarding.view')->group(function () {
         Route::get('/', [OnboardingController::class, 'index'])->name('index');
