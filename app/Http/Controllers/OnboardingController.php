@@ -24,6 +24,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Http\UploadedFile;
+use Symfony\Component\HttpFoundation\File\UploadedFile as SymfonyUploadedFile;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
@@ -1876,7 +1877,7 @@ class OnboardingController extends Controller
     /**
      * Safely resolve MIME type even on servers without ext-fileinfo or with strict tmp permissions.
      */
-    private function resolveSafeUploadMimeType(UploadedFile $file): string
+    private function resolveSafeUploadMimeType(SymfonyUploadedFile $file): string
     {
         $clientMime = $file->getClientMimeType();
 
@@ -1895,7 +1896,7 @@ class OnboardingController extends Controller
     /**
      * Persist an uploaded portal file to the private local disk with a safe fallback to storage/app.
      */
-    private function persistPortalUploadedFile(UploadedFile $file, string $relativePath): ?string
+    private function persistPortalUploadedFile(SymfonyUploadedFile $file, string $relativePath): ?string
     {
         $directory = trim(dirname($relativePath), './\\');
         $filename = basename($relativePath);
