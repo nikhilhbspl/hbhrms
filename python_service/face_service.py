@@ -22,6 +22,7 @@ from http.server import HTTPServer, BaseHTTPRequestHandler
 from socketserver import ThreadingMixIn
 
 # Try loading OpenCV and NumPy
+#--
 CV2_AVAILABLE = False
 NUMPY_AVAILABLE = False
 
