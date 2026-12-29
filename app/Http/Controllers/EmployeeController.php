@@ -232,7 +232,8 @@ class EmployeeController extends Controller
             ->whereIn('company_id', $allowedCompanyIds)
             ->whereIn('employment_status', ['active', 'confirmed'])
             ->whereNotNull('user_id')
-            ->whereHas('user', fn ($query) => $query->where('is_active', true)
+            ->whereHas('user', fn ($query) => $query->excludeSuperAdmins()
+                ->where('is_active', true)
                 ->whereColumn('users.company_id', 'employees.company_id'))
             ->orderBy('first_name')
             ->orderBy('last_name')
@@ -885,7 +886,8 @@ class EmployeeController extends Controller
             ->where('company_id', $employee->company_id)
             ->whereNotNull('user_id')
             ->where('id', '!=', $employee->id)
-            ->whereHas('user', fn ($query) => $query->whereColumn('users.company_id', 'employees.company_id'))
+            ->whereHas('user', fn ($query) => $query->excludeSuperAdmins()
+                ->whereColumn('users.company_id', 'employees.company_id'))
             ->where(function ($query) use ($employee): void {
                 $query->where(function ($activeManagers): void {
                     $activeManagers->whereIn('employment_status', ['active', 'confirmed'])

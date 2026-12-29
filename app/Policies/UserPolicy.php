@@ -27,6 +27,10 @@ class UserPolicy
             return true;
         }
 
+        if ($target->isSuperAdminAccount()) {
+            return false;
+        }
+
         return $actor->canAccessCompanyInContext((int) $target->company_id);
     }
 
@@ -51,6 +55,10 @@ class UserPolicy
             return true;
         }
 
+        if ($target->isSuperAdminAccount()) {
+            return false;
+        }
+
         return $actor->canAccessCompanyInContext((int) $target->company_id);
     }
 
@@ -70,6 +78,10 @@ class UserPolicy
 
         if ($actor->isSuperAdmin()) {
             return true;
+        }
+
+        if ($target->isSuperAdminAccount()) {
+            return false;
         }
 
         return $actor->canAccessCompanyInContext((int) $target->company_id);
@@ -93,6 +105,10 @@ class UserPolicy
             return true;
         }
 
+        if ($target->isSuperAdminAccount()) {
+            return false;
+        }
+
         return $actor->canAccessCompanyInContext((int) $target->company_id);
     }
 
@@ -107,6 +123,10 @@ class UserPolicy
 
         if ($actor->isSuperAdmin()) {
             return true;
+        }
+
+        if ($target->isSuperAdminAccount()) {
+            return false;
         }
 
         return $actor->canAccessCompanyInContext((int) $target->company_id);

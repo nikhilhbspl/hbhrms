@@ -162,6 +162,12 @@
             &larr; Back to Candidate Onboarding Listing
         </a>
         <div class="flex items-center gap-2">
+            @if ($candidate->recruitmentCandidate && auth()->user()?->can('view', $candidate->recruitmentCandidate))
+                <a href="{{ route('recruitment.show', $candidate->recruitmentCandidate) }}"
+                   class="px-3 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-bold transition-all">
+                    📋 Pre-Onboarding History
+                </a>
+            @endif
             @php
                 $tokenStr = $candidate->latestToken?->token;
                 $onboardingUrl = $tokenStr ? route('portal.show', ['token' => $tokenStr]) : null;
@@ -175,6 +181,12 @@
                 <a href="{{ $onboardingUrl }}" target="_blank" class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold">
                     Preview Form &nearr;
                 </a>
+                <form method="POST" action="{{ route('onboarding.send_email', $candidate) }}" class="inline">
+                    @csrf
+                    <button type="submit" class="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition-colors cursor-pointer">
+                        ✉️ Email Joining Link
+                    </button>
+                </form>
             @endif
         </div>
     </div>

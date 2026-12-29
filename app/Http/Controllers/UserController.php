@@ -43,7 +43,9 @@ class UserController extends Controller
         $deptFilter = $request->query('department');
         $statusFilter = $request->query('status');
 
-        $query = User::query()->with(['company', 'department', 'roles']);
+        $query = User::query()
+            ->when(! $currentUser->isSuperAdmin(), fn ($q) => $q->excludeSuperAdmins())
+            ->with(['company', 'department', 'roles']);
 
         if ($effectiveCompanyIds !== []) {
             $query->whereIn('company_id', $effectiveCompanyIds);
@@ -93,6 +95,7 @@ class UserController extends Controller
 
         // Stats for cards
         $statsBase = User::query()
+            ->when(! $currentUser->isSuperAdmin(), fn ($q) => $q->excludeSuperAdmins())
             ->when($effectiveCompanyIds !== [], fn ($q) => $q->whereIn('company_id', $effectiveCompanyIds))
             ->when($effectiveCompanyIds === [] && ! $currentUser->isSuperAdmin(), fn ($q) => $q->whereRaw('1 = 0'));
         $stats = [

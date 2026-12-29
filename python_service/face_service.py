@@ -161,43 +161,9 @@ def compute_yaw(face):
 
 def detect_screen_bezel(img, face_box):
     """
-    PAD Check: Detects physical electronic screen bezels (smartphones, tablets, monitors).
-    Mobile devices have rigid parallel straight edges and high contrast borders around the face.
-    Returns (is_screen_detected: bool, straight_line_count: int).
+    Deprecated stub kept for backward compatibility. Screen border detection is disabled.
     """
-    if not CV2_AVAILABLE or not isinstance(img, np.ndarray) or face_box is None:
-        return False, 0
-
-    h, w = img.shape[:2]
-    x, y, fw, fh = [int(v) for v in face_box[:4]]
-    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
-
-    # Expand region around the face where phone casing / screen edges sit
-    margin_w = int(fw * 0.45)
-    margin_h = int(fh * 0.45)
-    x1 = max(0, x - margin_w)
-    y1 = max(0, y - margin_h)
-    x2 = min(w, x + fw + margin_w)
-    y2 = min(h, y + fh + margin_h)
-
-    surround = gray[y1:y2, x1:x2]
-    if surround.size == 0:
-        return False, 0
-
-    edges = cv2.Canny(surround, 50, 150)
-    lines = cv2.HoughLinesP(edges, 1, np.pi / 180, threshold=50, minLineLength=40, maxLineGap=10)
-
-    straight_lines = 0
-    if lines is not None:
-        for line in lines:
-            x_a, y_a, x_b, y_b = line[0]
-            angle = abs(np.arctan2(y_b - y_a, x_b - x_a) * 180 / np.pi)
-            if angle < 15 or angle > 165 or (75 < angle < 105):
-                straight_lines += 1
-
-    # Phone / tablet screens produce > 48 dense straight edge lines
-    is_screen = straight_lines >= 48
-    return is_screen, straight_lines
+    return False, 0
 
 
 def measure_eye_gradient_energy(img, face):
@@ -254,20 +220,14 @@ def calculate_image_sharpness(img, face_box=None):
 
 def check_liveness(img, face_box=None, threshold=None):
     """
-    Performs passive anti-spoofing checks to detect printed photos and smartphone screens:
-    1. Screen Bezel Detection: Rejects mobile phones / electronic displays.
-    2. Texture / Laplacian Sharpness Variance: Rejects blurred or flat paper copies.
-    3. Color Distribution & Chroma Spread (YCrCb): Rejects washed-out or grayscale printouts.
-    4. Dynamic Range / 3D Depth Lighting: Rejects flat reflections without facial depth.
+    Performs passive anti-spoofing checks:
+    1. Texture / Laplacian Sharpness Variance: Rejects blurred or flat paper copies.
+    2. Color Distribution & Chroma Spread (YCrCb): Rejects washed-out or grayscale printouts.
+    3. Dynamic Range / 3D Depth Lighting: Rejects flat reflections without facial depth.
     Returns (is_live: bool, liveness_score: float, reason: str)
     """
     if threshold is None:
         threshold = DEFAULT_LIVENESS_THRESHOLD
-
-    # 1. Screen bezel PAD check
-    is_screen, screen_lines = detect_screen_bezel(img, face_box)
-    if is_screen:
-        return False, 0.10, "Electronic screen / mobile phone border detected."
 
     sharpness = calculate_image_sharpness(img, face_box)
 
@@ -556,16 +516,6 @@ class FaceServiceRequestHandler(BaseHTTPRequestHandler):
 
             face_box = faces[0]
 
-            # Screen bezel PAD check
-            is_screen, screen_lines = detect_screen_bezel(img, face_box)
-            if is_screen:
-                self._send_json(422, {
-                    "success": False,
-                    "error": "screen_spoof_detected",
-                    "message": "Face registration rejected: Electronic screen / mobile phone border detected. Please enroll in person."
-                })
-                return
-
             # Liveness check on enrollment
             liveness_threshold = float(data.get("liveness_threshold", DEFAULT_LIVENESS_THRESHOLD))
             is_live, liveness_score, liveness_msg = check_liveness(img, face_box, liveness_threshold)
@@ -639,22 +589,7 @@ class FaceServiceRequestHandler(BaseHTTPRequestHandler):
 
             face_box = faces[0]
 
-            # 1. Screen Bezel PAD Check
-            is_screen, screen_lines = detect_screen_bezel(img, face_box)
-            if is_screen:
-                self._send_json(200, {
-                    "success": False,
-                    "verified": False,
-                    "error": "screen_spoof_detected",
-                    "similarity_score": 0.0,
-                    "threshold": threshold,
-                    "is_live": False,
-                    "liveness_score": 0.0,
-                    "message": "Electronic screen / mobile phone border detected. Presentation attacks using screens or photographs are strictly prohibited."
-                })
-                return
-
-            # 2. Passive Anti-Spoofing / Liveness Check
+            # 1. Passive Anti-Spoofing / Liveness Check
             liveness_threshold = float(data.get("liveness_threshold", DEFAULT_LIVENESS_THRESHOLD))
             is_live, liveness_score, liveness_msg = check_liveness(img, face_box, liveness_threshold)
             if not is_live:
@@ -769,22 +704,7 @@ class FaceServiceRequestHandler(BaseHTTPRequestHandler):
             baseline_img = decoded_frames[0]
             baseline_face = detected_faces[0]
 
-            # 1. Screen Bezel Detection on all frames
-            for idx, (img, face) in enumerate(zip(decoded_frames, detected_faces)):
-                is_screen, screen_lines = detect_screen_bezel(img, face)
-                if is_screen:
-                    self._send_json(200, {
-                        "success": False,
-                        "verified": False,
-                        "error": "screen_spoof_detected",
-                        "similarity_score": 0.0,
-                        "threshold": threshold,
-                        "is_live": False,
-                        "message": "Electronic screen / mobile phone border detected. Presentation attacks using screens or photographs are strictly prohibited."
-                    })
-                    return
-
-            # 2. Static / Frozen Photo Check (pixel delta between frame 0 and frame 1)
+            # 1. Static / Frozen Photo Check (pixel delta between frame 0 and frame 1)
             x0, y0, w0, h0 = [int(v) for v in baseline_face[:4]]
             crop0 = cv2.resize(baseline_img[y0:y0+h0, x0:x0+w0], (112, 112))
 

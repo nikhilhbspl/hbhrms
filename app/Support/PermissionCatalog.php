@@ -47,6 +47,16 @@ class PermissionCatalog
                     'onboarding.delete' => 'Delete Onboarding',
                 ],
             ],
+            'recruitment' => [
+                'label' => 'Pre-Onboarding Recruitment',
+                'description' => 'Upload candidate resumes, run department screening & interviews, and manage Admin selection',
+                'permissions' => [
+                    'recruitment.view' => 'View Recruitment & Assigned Resumes',
+                    'recruitment.upload' => 'Upload Resumes & Coordinate',
+                    'recruitment.screen' => 'Department Screening & Interview Feedback',
+                    'recruitment.admin_review' => 'Admin Interview Round & Final Selection',
+                ],
+            ],
             'employees' => [
                 'label' => 'Employee Management',
                 'description' => 'View and manage employee records and conversions',
@@ -141,6 +151,14 @@ class PermissionCatalog
                     'meetings.view_all' => 'View All Meeting Records',
                 ],
             ],
+            'smtp_settings' => [
+                'label' => 'SMTP Email Configuration',
+                'description' => 'Configure per-tenant SMTP credentials, sender identity, and run test email checks',
+                'permissions' => [
+                    'settings.smtp.view' => 'View SMTP Settings',
+                    'settings.smtp.manage' => 'Configure & Test SMTP Settings',
+                ],
+            ],
         ];
     }
 
@@ -181,6 +199,9 @@ class PermissionCatalog
                 'legacy_key' => 'hr_manager',
                 'permissions' => [
                     'dashboard.view',
+                    'recruitment.view',
+                    'recruitment.upload',
+                    'recruitment.screen',
                     'onboarding.view',
                     'onboarding.create',
                     'onboarding.edit',
@@ -213,6 +234,8 @@ class PermissionCatalog
                 'legacy_key' => 'shop_manager',
                 'permissions' => [
                     'dashboard.view',
+                    'recruitment.view',
+                    'recruitment.screen',
                     'employees.view',
                     'attendance.view_all',
                     'attendance.manage',
@@ -229,6 +252,8 @@ class PermissionCatalog
                 'legacy_key' => 'employee',
                 'permissions' => [
                     'dashboard.view',
+                    'recruitment.view',
+                    'recruitment.screen',
                     'attendance.view',
                     'attendance.check_in',
                     'attendance.check_out',

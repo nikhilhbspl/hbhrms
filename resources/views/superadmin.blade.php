@@ -358,13 +358,19 @@
                                         </td>
 
                                         <td class="py-4 px-4 text-right whitespace-nowrap">
-                                            @if ($defaultCompany)
-                                                <a href="{{ route('superadmin.impersonate', $defaultCompany) }}"
-                                                   class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow-xs hover:shadow-sm transition-all whitespace-nowrap">
-                                                    <span>Open Workspace</span>
-                                                    <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"/></svg>
+                                            <div class="inline-flex items-center gap-2">
+                                                <a href="{{ route('superadmin.tenants.smtp.edit', $tenant) }}"
+                                                   class="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs border border-slate-200 transition-all whitespace-nowrap">
+                                                    <span>SMTP</span>
                                                 </a>
-                                            @endif
+                                                @if ($defaultCompany)
+                                                    <a href="{{ route('superadmin.impersonate', $defaultCompany) }}"
+                                                       class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow-xs hover:shadow-sm transition-all whitespace-nowrap">
+                                                        <span>Open Workspace</span>
+                                                        <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"/></svg>
+                                                    </a>
+                                                @endif
+                                            </div>
                                         </td>
                                     </tr>
                                 @empty

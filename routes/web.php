@@ -13,8 +13,10 @@ use App\Http\Controllers\LocationController;
 use App\Http\Controllers\MeetingController;
 use App\Http\Controllers\OnboardingController;
 use App\Http\Controllers\PermissionController;
+use App\Http\Controllers\RecruitmentController;
 use App\Http\Controllers\RoleController;
 use App\Http\Controllers\ShiftController;
+use App\Http\Controllers\SmtpSettingsController;
 use App\Http\Controllers\SuperAdminController;
 use App\Http\Controllers\TenantCompanyController;
 use App\Http\Controllers\UserController;
@@ -51,11 +53,26 @@ Route::middleware(['auth'])->group(function () {
     Route::get('/password/change-required', [AuthController::class, 'showForcePasswordChange'])->name('password.force.show');
     Route::post('/password/change-required', [AuthController::class, 'updateForcePasswordChange'])->name('password.force.update');
 
+    // Pre-Onboarding Recruitment & Interview Management Module
+    Route::prefix('recruitment')->name('recruitment.')->group(function () {
+        Route::get('/', [RecruitmentController::class, 'index'])->name('index');
+        Route::get('/create', [RecruitmentController::class, 'create'])->name('create');
+        Route::post('/', [RecruitmentController::class, 'store'])->name('store');
+        Route::get('/{recruitmentCandidate}', [RecruitmentController::class, 'show'])->whereNumber('recruitmentCandidate')->name('show');
+        Route::get('/{recruitmentCandidate}/resume', [RecruitmentController::class, 'downloadResume'])->whereNumber('recruitmentCandidate')->name('resume');
+        Route::post('/{recruitmentCandidate}/screen', [RecruitmentController::class, 'screen'])->whereNumber('recruitmentCandidate')->name('screen');
+        Route::post('/{recruitmentCandidate}/department-feedback', [RecruitmentController::class, 'submitDepartmentInterviewFeedback'])->whereNumber('recruitmentCandidate')->name('dept_feedback');
+        Route::post('/{recruitmentCandidate}/admin-schedule', [RecruitmentController::class, 'scheduleAdminInterview'])->whereNumber('recruitmentCandidate')->name('admin_schedule');
+        Route::post('/{recruitmentCandidate}/admin-decision', [RecruitmentController::class, 'submitAdminDecision'])->whereNumber('recruitmentCandidate')->name('admin_decision');
+        Route::post('/{recruitmentCandidate}/proceed-onboarding', [RecruitmentController::class, 'proceedToOnboarding'])->whereNumber('recruitmentCandidate')->name('proceed_onboarding');
+    });
+
     // Onboarding Management Module
     Route::prefix('onboarding')->name('onboarding.')->middleware('permission:onboarding.view')->group(function () {
         Route::get('/', [OnboardingController::class, 'index'])->name('index');
         Route::get('/export', [OnboardingController::class, 'export'])->name('export');
         Route::post('/generate-link', [OnboardingController::class, 'generateLink'])->name('generate_link');
+        Route::post('/candidates/{candidate}/send-email', [OnboardingController::class, 'sendInvitationEmail'])->name('send_email');
         Route::post('/candidates/{candidate}/share', [OnboardingController::class, 'markShared'])->name('share');
         Route::get('/candidates/{candidate}', [OnboardingController::class, 'show'])->name('show');
         Route::get('/candidates/{candidate}/edit', [OnboardingController::class, 'edit'])->name('edit');
@@ -117,6 +134,13 @@ Route::middleware(['auth'])->group(function () {
         Route::get('/{company}/edit', [TenantCompanyController::class, 'edit'])->name('edit');
         Route::put('/{company}', [TenantCompanyController::class, 'update'])->name('update');
         Route::patch('/{company}/status', [TenantCompanyController::class, 'toggleStatus'])->name('status.toggle');
+    });
+
+    // Tenant Admin SMTP Email Configuration
+    Route::prefix('settings/smtp')->name('settings.smtp.')->group(function (): void {
+        Route::get('/', [SmtpSettingsController::class, 'edit'])->name('edit')->middleware('permission:settings.smtp.view');
+        Route::put('/', [SmtpSettingsController::class, 'update'])->name('update')->middleware('permission:settings.smtp.manage');
+        Route::post('/test', [SmtpSettingsController::class, 'sendTest'])->name('test')->middleware('permission:settings.smtp.manage');
     });
 
     // Permission Management
@@ -243,6 +267,9 @@ Route::middleware(['auth'])->group(function () {
         Route::patch('/super-admin/companies/{company}/toggle', [SuperAdminController::class, 'toggleStatus'])->name('superadmin.companies.toggle');
         Route::patch('/super-admin/tenants/{tenant}', [SuperAdminController::class, 'updateTenant'])->name('superadmin.tenants.update');
         Route::patch('/super-admin/tenants/{tenant}/status', [SuperAdminController::class, 'toggleTenantStatus'])->name('superadmin.tenants.status.toggle');
+        Route::get('/super-admin/tenants/{tenant}/smtp', [SmtpSettingsController::class, 'editForTenant'])->name('superadmin.tenants.smtp.edit');
+        Route::put('/super-admin/tenants/{tenant}/smtp', [SmtpSettingsController::class, 'updateForTenant'])->name('superadmin.tenants.smtp.update');
+        Route::post('/super-admin/tenants/{tenant}/smtp/test', [SmtpSettingsController::class, 'sendTestForTenant'])->name('superadmin.tenants.smtp.test');
         Route::get('/super-admin/impersonate/{company}', [SuperAdminController::class, 'impersonate'])->name('superadmin.impersonate');
     });
 });

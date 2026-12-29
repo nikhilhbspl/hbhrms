@@ -534,11 +534,17 @@ class DsrService
             ->orderBy('name')
             ->get();
 
-        $managers = User::whereHas('employee', function ($q) use ($effectiveCompanyIds): void {
-            if (! empty($effectiveCompanyIds)) {
-                $q->whereIn('company_id', $effectiveCompanyIds);
-            }
-        })->orWhereIn('id', Employee::whereNotNull('reporting_manager_id')->pluck('reporting_manager_id'))
+        $managers = User::excludeSuperAdmins()
+            ->where(function ($outer) use ($effectiveCompanyIds): void {
+                $outer->whereHas('employee', function ($q) use ($effectiveCompanyIds): void {
+                    if (! empty($effectiveCompanyIds)) {
+                        $q->whereIn('company_id', $effectiveCompanyIds);
+                    }
+                })->orWhereIn('id', Employee::query()
+                    ->when(! empty($effectiveCompanyIds), fn ($q) => $q->whereIn('company_id', $effectiveCompanyIds))
+                    ->whereNotNull('reporting_manager_id')
+                    ->pluck('reporting_manager_id'));
+            })
             ->orderBy('name')
             ->get();
 

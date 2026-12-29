@@ -246,8 +246,8 @@ class DashboardController extends Controller
         }
 
         $company = Company::whereKey($targetCompanyId)->firstOrFail();
-        $hrUser = User::where('company_id', $company->id)->where('role', 'hr_manager')->first()
-            ?? User::where('company_id', $company->id)->first();
+        $hrUser = User::where('company_id', $company->id)->excludeSuperAdmins()->where('role', 'hr_manager')->first()
+            ?? User::where('company_id', $company->id)->excludeSuperAdmins()->first();
 
         $roleId = $validated['role_id'] ?? null;
         $designationId = $validated['designation_id'] ?? null;
@@ -348,8 +348,8 @@ class DashboardController extends Controller
             'current_stage' => $validated['new_stage'],
         ]);
 
-        $hrUser = User::where('company_id', $candidate->company_id)->where('role', 'hr_manager')->first()
-            ?? User::where('company_id', $candidate->company_id)->first();
+        $hrUser = User::where('company_id', $candidate->company_id)->excludeSuperAdmins()->where('role', 'hr_manager')->first()
+            ?? User::where('company_id', $candidate->company_id)->excludeSuperAdmins()->first();
 
         CandidateStatusHistory::create([
             'company_id' => $candidate->company_id,
@@ -390,8 +390,8 @@ class DashboardController extends Controller
             'rejection_reason' => 'nullable|string',
         ]);
 
-        $hrUser = User::where('company_id', $document->company_id)->where('role', 'hr_manager')->first()
-            ?? User::where('company_id', $document->company_id)->first();
+        $hrUser = User::where('company_id', $document->company_id)->excludeSuperAdmins()->where('role', 'hr_manager')->first()
+            ?? User::where('company_id', $document->company_id)->excludeSuperAdmins()->first();
 
         $document->update([
             'status' => $validated['status'],

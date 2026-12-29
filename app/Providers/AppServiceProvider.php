@@ -5,8 +5,12 @@ namespace App\Providers;
 use App\Models\Company;
 use App\Models\DailyStatusReport;
 use App\Models\Meeting;
+use App\Models\RecruitmentCandidate;
+use App\Models\TenantSmtpSetting;
 use App\Policies\DailyStatusReportPolicy;
 use App\Policies\MeetingPolicy;
+use App\Policies\RecruitmentCandidatePolicy;
+use App\Policies\TenantSmtpSettingPolicy;
 use App\Support\CompanyContext;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Gate;
@@ -31,6 +35,8 @@ class AppServiceProvider extends ServiceProvider
     {
         Gate::policy(DailyStatusReport::class, DailyStatusReportPolicy::class);
         Gate::policy(Meeting::class, MeetingPolicy::class);
+        Gate::policy(RecruitmentCandidate::class, RecruitmentCandidatePolicy::class);
+        Gate::policy(TenantSmtpSetting::class, TenantSmtpSettingPolicy::class);
 
         ViewFacade::composer('layouts.app', function (View $view): void {
             $user = Auth::user();

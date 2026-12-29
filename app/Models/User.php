@@ -2,11 +2,14 @@
 
 namespace App\Models;
 
+use App\Mail\TenantResetPasswordMail;
+use App\Services\TenantMailerService;
 use App\Support\CompanyContext;
 use App\Support\PermissionCatalog;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
@@ -14,6 +17,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Support\Facades\Route;
 use Spatie\Permission\Traits\HasRoles;
 
 #[Fillable(['name', 'email', 'employee_code', 'password', 'must_change_password', 'last_attendance_at', 'company_id', 'tenant_id', 'is_tenant_admin', 'department_id', 'role', 'phone', 'avatar_path', 'is_active'])]
@@ -100,6 +104,27 @@ class User extends Authenticatable
     public function isSuperAdmin(): bool
     {
         return $this->role === 'super_admin';
+    }
+
+    /**
+     * Determine whether this account is a platform Super Admin (by legacy role or Spatie role).
+     */
+    public function isSuperAdminAccount(): bool
+    {
+        return $this->role === 'super_admin' || $this->hasRole(PermissionCatalog::SUPER_ADMIN_ROLE);
+    }
+
+    /**
+     * Scope query to exclude platform Super Admin accounts from tenant UI listings and dropdowns.
+     */
+    public function scopeExcludeSuperAdmins(Builder $query): Builder
+    {
+        return $query
+            ->where(function (Builder $sub): void {
+                $sub->whereNull('role')
+                    ->orWhere('role', '!=', 'super_admin');
+            })
+            ->whereDoesntHave('roles', fn (Builder $rq) => $rq->where('name', PermissionCatalog::SUPER_ADMIN_ROLE));
     }
 
     public function isCompanyAdmin(): bool
@@ -249,5 +274,37 @@ class User extends Authenticatable
         }
 
         return PermissionCatalog::spatieRoleNameForLegacy((string) ($this->role ?: 'employee'));
+    }
+
+    /**
+     * Send password reset notifications strictly through this user's tenant SMTP server.
+     */
+    public function sendPasswordResetNotification(#[\SensitiveParameter] $token): void
+    {
+        $mailer = app(TenantMailerService::class);
+        $tenantId = $mailer->resolveTenantId($this);
+
+        if (! $tenantId) {
+            return;
+        }
+
+        $resetUrl = Route::has('password.reset')
+            ? url(route('password.reset', [
+                'token' => $token,
+                'email' => $this->getEmailForPasswordReset(),
+            ], false))
+            : url('/reset-password?token='.urlencode((string) $token).'&email='.urlencode($this->getEmailForPasswordReset()));
+
+        $expireMinutes = (int) config('auth.passwords.'.config('auth.defaults.passwords').'.expire', 60);
+
+        $mailer->sendForTenant(
+            tenantId: $tenantId,
+            recipientEmail: $this->getEmailForPasswordReset(),
+            mailable: new TenantResetPasswordMail($this->loadMissing('tenant'), $resetUrl, $expireMinutes),
+            mailType: 'password_reset',
+            companyId: $this->company_id ? (int) $this->company_id : null,
+            candidateId: null,
+            subjectHint: 'Password Reset Request',
+        );
     }
 }

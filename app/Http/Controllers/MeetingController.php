@@ -156,7 +156,7 @@ class MeetingController extends Controller
                 ->pluck('reporting_manager_id');
 
             $filterManagers = $managerIds->isNotEmpty()
-                ? User::query()->whereIn('id', $managerIds)->orderBy('name')->get(['id', 'name'])
+                ? User::query()->excludeSuperAdmins()->whereIn('id', $managerIds)->orderBy('name')->get(['id', 'name'])
                 : collect();
         } elseif ($scope === 'team') {
             $filterEmployees = Employee::query()

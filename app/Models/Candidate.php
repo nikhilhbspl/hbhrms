@@ -280,4 +280,9 @@ class Candidate extends Model
     {
         return $this->hasOne(Employee::class);
     }
+
+    public function recruitmentCandidate(): HasOne
+    {
+        return $this->hasOne(RecruitmentCandidate::class, 'onboarding_candidate_id');
+    }
 }

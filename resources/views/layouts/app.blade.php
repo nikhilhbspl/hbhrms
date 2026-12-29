@@ -106,6 +106,55 @@
                     </a>
                 @endif
 
+                <!-- Pre-Onboarding Recruitment -->
+                @can('viewAny', \App\Models\RecruitmentCandidate::class)
+                    <div x-data="{ open: {{ request()->routeIs('recruitment.*') ? 'true' : 'false' }} }" class="space-y-1">
+                        <button type="button"
+                                @click="open = !open"
+                                class="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl transition-colors cursor-pointer {{ request()->routeIs('recruitment.*') ? 'bg-blue-50 text-blue-700 font-bold' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900' }}">
+                            <div class="flex items-center gap-3">
+                                <svg class="w-4 h-4 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M21 13.255A23.931 23.931 0 0112 15c-3.183 0-6.22-.62-9-1.745M16 6V4a2 2 0 00-2-2h-4a2 2 0 00-2 2v2m4 6h.01M5 20h14a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/>
+                                </svg>
+                                <span>Recruitment</span>
+                            </div>
+                            <svg class="w-3.5 h-3.5 text-slate-400 transition-transform duration-200 flex-shrink-0"
+                                 :class="open ? 'rotate-180 text-blue-600' : ''"
+                                 fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
+                            </svg>
+                        </button>
+
+                        <div x-show="open"
+                             x-cloak
+                             x-transition:enter="transition ease-out duration-200"
+                             x-transition:enter-start="opacity-0 -translate-y-1"
+                             x-transition:enter-end="opacity-100 translate-y-0"
+                             x-transition:leave="transition ease-in duration-150"
+                             x-transition:leave-start="opacity-100 translate-y-0"
+                             x-transition:leave-end="opacity-0 -translate-y-1"
+                             class="ml-4 pl-3 py-1 space-y-1 border-l-2 border-slate-100">
+                            <a href="{{ route('recruitment.index') }}"
+                               class="flex items-center gap-2.5 px-3 py-2 rounded-lg transition-colors {{ request()->routeIs('recruitment.index') || request()->routeIs('recruitment.show') ? 'bg-blue-600 text-white shadow-xs font-bold' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900' }}">
+                                <svg class="w-3.5 h-3.5 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"/>
+                                </svg>
+                                <span>Pipeline &amp; Interviews</span>
+                            </a>
+
+                            @can('upload', \App\Models\RecruitmentCandidate::class)
+                                <a href="{{ route('recruitment.create') }}"
+                                   class="flex items-center gap-2.5 px-3 py-2 rounded-lg transition-colors {{ request()->routeIs('recruitment.create') ? 'bg-blue-600 text-white shadow-xs font-bold' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900' }}">
+                                    <svg class="w-3.5 h-3.5 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/>
+                                    </svg>
+                                    <span>Upload Resume</span>
+                                </a>
+                            @endcan
+                        </div>
+                    </div>
+                @endcan
+
                 <!-- Onboarding -->
                 @can('onboarding.view')
                     <a href="{{ route('onboarding.index') }}" 
@@ -404,6 +453,17 @@
                         </div>
                     </div>
                 @endcan
+
+                {{-- Tenant SMTP Settings --}}
+                @if (auth()->check() && ! auth()->user()->isSuperAdmin() && auth()->user()->can('settings.smtp.view'))
+                    <a href="{{ route('settings.smtp.edit') }}"
+                       class="flex items-center gap-3 px-3.5 py-2.5 rounded-xl transition-colors {{ request()->routeIs('settings.smtp.*') ? 'bg-blue-600 text-white shadow-sm shadow-blue-500/20 font-bold' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900' }}">
+                        <svg class="w-4 h-4 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/>
+                        </svg>
+                        <span>SMTP Settings</span>
+                    </a>
+                @endif
 
                 {{-- Super Admin Console --}}
                 @if (auth()->check() && auth()->user()->isSuperAdmin())

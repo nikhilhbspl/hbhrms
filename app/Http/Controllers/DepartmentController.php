@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Company;
 use App\Models\Department;
+use App\Models\User;
 use App\Support\CompanyContext;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -71,8 +72,20 @@ class DepartmentController extends Controller
 
         $currentUser = Auth::user();
         $companies = $currentUser->isSuperAdmin() ? Company::orderBy('name')->get() : collect();
+        $context = app(CompanyContext::class);
+        $allowedIds = $currentUser->isSuperAdmin()
+            ? Company::where('is_active', true)->pluck('id')->all()
+            : $context->accessibleCompanyIds();
 
-        return view('masters.departments.create', compact('companies'));
+        $users = User::withoutGlobalScopes()
+            ->excludeSuperAdmins()
+            ->where('is_active', true)
+            ->when(! $currentUser->isSuperAdmin() && $currentUser->tenant_id, fn ($q) => $q->where('tenant_id', $currentUser->tenant_id))
+            ->when(! empty($allowedIds), fn ($q) => $q->whereIn('company_id', $allowedIds))
+            ->orderBy('name')
+            ->get(['id', 'name', 'email']);
+
+        return view('masters.departments.create', compact('companies', 'users'));
     }
 
     /**
@@ -103,6 +116,16 @@ class DepartmentController extends Controller
             ],
             'code' => ['nullable', 'string', 'max:50'],
             'description' => ['nullable', 'string', 'max:500'],
+            'recruitment_representative_id' => [
+                'nullable',
+                Rule::exists('users', 'id')->where(fn ($q) => $q->whereNull('role')->orWhere('role', '!=', 'super_admin')),
+                function (string $attribute, mixed $value, \Closure $fail): void {
+                    $rep = User::withoutGlobalScopes()->find($value);
+                    if ($rep && $rep->isSuperAdminAccount()) {
+                        $fail('Super Admin cannot be assigned as a department recruitment representative.');
+                    }
+                },
+            ],
             'is_active' => ['nullable', 'boolean'],
         ]);
 
@@ -111,6 +134,7 @@ class DepartmentController extends Controller
             'name' => trim($validated['name']),
             'code' => ! empty($validated['code']) ? strtoupper(trim($validated['code'])) : null,
             'description' => $validated['description'] ?? null,
+            'recruitment_representative_id' => $validated['recruitment_representative_id'] ?? null,
             'is_active' => (bool) ($validated['is_active'] ?? true),
         ]);
 
@@ -137,7 +161,16 @@ class DepartmentController extends Controller
     {
         $this->authorize('update', $department);
 
-        return view('masters.departments.edit', compact('department'));
+        $tenantId = $department->tenant_id ?: $department->company?->tenant_id;
+        $users = User::withoutGlobalScopes()
+            ->excludeSuperAdmins()
+            ->where('is_active', true)
+            ->when($tenantId, fn ($q) => $q->where('tenant_id', $tenantId))
+            ->when(! $tenantId, fn ($q) => $q->where('company_id', $department->company_id))
+            ->orderBy('name')
+            ->get(['id', 'name', 'email']);
+
+        return view('masters.departments.edit', compact('department', 'users'));
     }
 
     /**
@@ -160,6 +193,16 @@ class DepartmentController extends Controller
             ],
             'code' => ['nullable', 'string', 'max:50'],
             'description' => ['nullable', 'string', 'max:500'],
+            'recruitment_representative_id' => [
+                'nullable',
+                Rule::exists('users', 'id')->where(fn ($q) => $q->whereNull('role')->orWhere('role', '!=', 'super_admin')),
+                function (string $attribute, mixed $value, \Closure $fail): void {
+                    $rep = User::withoutGlobalScopes()->find($value);
+                    if ($rep && $rep->isSuperAdminAccount()) {
+                        $fail('Super Admin cannot be assigned as a department recruitment representative.');
+                    }
+                },
+            ],
             'is_active' => ['nullable', 'boolean'],
         ]);
 
@@ -167,6 +210,7 @@ class DepartmentController extends Controller
             'name' => trim($validated['name']),
             'code' => ! empty($validated['code']) ? strtoupper(trim($validated['code'])) : null,
             'description' => $validated['description'] ?? null,
+            'recruitment_representative_id' => $validated['recruitment_representative_id'] ?? null,
             'is_active' => (bool) ($validated['is_active'] ?? true),
         ]);
 

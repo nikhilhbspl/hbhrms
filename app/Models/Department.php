@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Models\Traits\BelongsToCompany;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Department extends Model
@@ -16,6 +17,7 @@ class Department extends Model
         'name',
         'code',
         'description',
+        'recruitment_representative_id',
         'is_active',
     ];
 
@@ -49,5 +51,15 @@ class Department extends Model
     public function employees(): HasMany
     {
         return $this->hasMany(Employee::class);
+    }
+
+    public function recruitmentRepresentative(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'recruitment_representative_id');
+    }
+
+    public function recruitmentCandidates(): HasMany
+    {
+        return $this->hasMany(RecruitmentCandidate::class);
     }
 }

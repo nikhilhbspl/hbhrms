@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Mail\OnboardingInvitationMail;
 use App\Models\Candidate;
 use App\Models\CandidateStatusHistory;
 use App\Models\Company;
@@ -14,6 +15,7 @@ use App\Models\OnboardingToken;
 use App\Models\Role;
 use App\Models\User;
 use App\Services\ExperienceLetterService;
+use App\Services\TenantMailerService;
 use App\Support\CompanyContext;
 use App\Support\PermissionCatalog;
 use Carbon\Carbon;
@@ -533,7 +535,25 @@ class OnboardingController extends Controller
         $emailBody = "Dear {$validated['candidate_name']},\n\nWelcome to {$company->name}!\n\nAs part of your onboarding formalities, please fill out your Employee Joining Form and upload your mandatory Aadhaar card through the secure link below:\n\n{$onboardingUrl}\n\nIf you have any questions, feel free to reply to this email.\n\nWarm regards,\nHR Department\n{$company->name}";
         $emailUrl = 'mailto:'.$candidate->email.'?subject='.rawurlencode($emailSubject).'&body='.rawurlencode($emailBody);
 
-        return redirect()->route('onboarding.index')
+        $tenantMailer = app(TenantMailerService::class);
+        $tenantId = $tenantMailer->resolveTenantId($candidate);
+        $mailWarning = null;
+        if ($tenantId && $tenantMailer->getActiveSettingForTenant($tenantId)) {
+            $mailResult = $tenantMailer->sendForTenant(
+                tenantId: $tenantId,
+                recipientEmail: $candidate->email,
+                mailable: new OnboardingInvitationMail($candidate, $company->name, $onboardingUrl),
+                mailType: 'onboarding_invitation',
+                companyId: (int) $candidate->company_id,
+                candidateId: (int) $candidate->id,
+                subjectHint: $emailSubject,
+            );
+            if (! $mailResult['sent']) {
+                $mailWarning = $mailResult['error'];
+            }
+        }
+
+        $redirect = redirect()->route('onboarding.index')
             ->with('success', "Onboarding link created successfully for {$candidate->full_name} ({$company->name})!")
             ->with('generated_link_data', [
                 'candidate_id' => $candidate->id,
@@ -550,6 +570,65 @@ class OnboardingController extends Controller
                 'email_url' => $emailUrl,
                 'token' => $plainToken,
             ]);
+
+        return $mailWarning ? $redirect->with('warning', $mailWarning) : $redirect;
+    }
+
+    /**
+     * Send the onboarding joining form link to the candidate via the tenant's configured SMTP server.
+     */
+    public function sendInvitationEmail(Candidate $candidate): RedirectResponse
+    {
+        $this->authorize('view', $candidate);
+
+        $candidate->loadMissing(['company', 'latestToken']);
+        $tokenStr = $candidate->latestToken?->token;
+
+        if (! $tokenStr) {
+            return redirect()->back()->with('error', 'No active onboarding invitation link exists for this candidate.');
+        }
+
+        $tenantMailer = app(TenantMailerService::class);
+        $tenantId = $tenantMailer->resolveTenantId($candidate);
+
+        if (! $tenantId) {
+            return redirect()->back()->with('error', 'Unable to resolve tenant for SMTP delivery.');
+        }
+
+        $companyName = $candidate->company?->name ?? 'HighbrowHR';
+        $onboardingUrl = route('portal.show', ['token' => $tokenStr]);
+
+        $result = $tenantMailer->sendForTenant(
+            tenantId: $tenantId,
+            recipientEmail: $candidate->email,
+            mailable: new OnboardingInvitationMail($candidate, $companyName, $onboardingUrl),
+            mailType: 'onboarding_invitation',
+            companyId: (int) $candidate->company_id,
+            candidateId: (int) $candidate->id,
+            subjectHint: "Employee Joining Form – {$companyName}",
+        );
+
+        if (! $result['sent']) {
+            return redirect()->back()->with('error', $result['error'] ?? 'Failed to send onboarding email via tenant SMTP.');
+        }
+
+        if ($candidate->onboarding_status === 'link_generated') {
+            $candidate->update([
+                'onboarding_status' => 'link_sent',
+                'invitation_sent_at' => Carbon::now(),
+            ]);
+        }
+
+        CandidateStatusHistory::create([
+            'company_id' => $candidate->company_id,
+            'candidate_id' => $candidate->id,
+            'from_stage' => 'link_generated',
+            'to_stage' => 'link_sent',
+            'changed_by' => Auth::id(),
+            'remarks' => "Onboarding link emailed to {$candidate->email} from {$result['from_address']}",
+        ]);
+
+        return redirect()->back()->with('success', "Onboarding invitation emailed to {$candidate->email} from {$result['from_address']}.");
     }
 
     /**
