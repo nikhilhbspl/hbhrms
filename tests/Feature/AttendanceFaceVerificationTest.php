@@ -516,6 +516,14 @@ class AttendanceFaceVerificationTest extends TestCase
         $this->assertFalse(Route::has('attendance.kiosk.challenge.init'));
         $this->assertNull(config('face_verification.liveness_threshold'));
 
+        // Kiosk login screen renders show/hide password toggle icons cleanly
+        $this->get(route('attendance.kiosk'))
+            ->assertOk()
+            ->assertSee('kiosk-login-password', false)
+            ->assertSee('kiosk-current-password', false)
+            ->assertSee('Show password', false)
+            ->assertSee('Hide password', false);
+
         $this->establishKioskSession();
 
         $this->get(route('attendance.kiosk'))

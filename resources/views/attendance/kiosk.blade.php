@@ -78,10 +78,32 @@
                         </div>
                     </div>
 
-                    <div>
-                        <label class="block text-xs font-bold text-slate-300 mb-1.5">Password <span class="text-rose-400">*</span></label>
-                        <input type="password" x-model="loginForm.password" required placeholder="••••••••"
-                               class="w-full px-4 py-3 rounded-2xl bg-slate-900 border border-slate-700 text-white text-sm placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all">
+                    <div x-data="{ showPwd: false }">
+                        <label for="kiosk-login-password" class="block text-xs font-bold text-slate-300 mb-1.5">Password <span class="text-rose-400">*</span></label>
+                        <div class="relative">
+                            <input id="kiosk-login-password"
+                                   :type="showPwd ? 'text' : 'password'"
+                                   x-model="loginForm.password"
+                                   required
+                                   placeholder="••••••••"
+                                   class="w-full pl-4 pr-11 py-3 rounded-2xl bg-slate-900 border border-slate-700 text-white text-sm placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all">
+                            <button type="button"
+                                    @click="showPwd = !showPwd"
+                                    :aria-label="showPwd ? 'Hide password' : 'Show password'"
+                                    :aria-pressed="showPwd.toString()"
+                                    class="absolute inset-y-0 right-0 flex items-center px-3.5 text-slate-400 hover:text-blue-500 focus:outline-none focus-visible:text-blue-500 cursor-pointer transition-colors">
+                                <svg x-show="!showPwd" class="w-4.5 h-4.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                    <path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/>
+                                    <circle cx="12" cy="12" r="3"/>
+                                </svg>
+                                <svg x-show="showPwd" x-cloak class="w-4.5 h-4.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                    <path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"/>
+                                    <path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"/>
+                                    <path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"/>
+                                    <path d="m2 2 20 20"/>
+                                </svg>
+                            </button>
+                        </div>
                     </div>
 
                     <button type="submit" :disabled="loading"
@@ -325,20 +347,88 @@
             <div x-show="passwordError" x-cloak class="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs" x-text="passwordError"></div>
 
             <form @submit.prevent="submitPasswordChange" class="space-y-4">
-                <div>
-                    <label class="block text-xs font-bold text-slate-300 mb-1">Current / Default Password</label>
-                    <input type="password" x-model="pwdForm.current_password" required placeholder="Default password given by HR"
-                           class="w-full px-4 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white text-xs">
+                <div x-data="{ showPwd: false }">
+                    <label for="kiosk-current-password" class="block text-xs font-bold text-slate-300 mb-1">Current / Default Password</label>
+                    <div class="relative">
+                        <input id="kiosk-current-password"
+                               :type="showPwd ? 'text' : 'password'"
+                               x-model="pwdForm.current_password"
+                               required
+                               placeholder="Default password given by HR"
+                               class="w-full pl-4 pr-10 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white text-xs focus:outline-none focus:ring-2 focus:ring-blue-500">
+                        <button type="button"
+                                @click="showPwd = !showPwd"
+                                :aria-label="showPwd ? 'Hide password' : 'Show password'"
+                                :aria-pressed="showPwd.toString()"
+                                class="absolute inset-y-0 right-0 flex items-center px-3 text-slate-400 hover:text-blue-500 focus:outline-none cursor-pointer transition-colors">
+                            <svg x-show="!showPwd" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/>
+                                <circle cx="12" cy="12" r="3"/>
+                            </svg>
+                            <svg x-show="showPwd" x-cloak class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"/>
+                                <path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"/>
+                                <path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"/>
+                                <path d="m2 2 20 20"/>
+                            </svg>
+                        </button>
+                    </div>
                 </div>
-                <div>
-                    <label class="block text-xs font-bold text-slate-300 mb-1">New Password (min 6 characters)</label>
-                    <input type="password" x-model="pwdForm.new_password" required minlength="6" placeholder="Choose a secure password"
-                           class="w-full px-4 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white text-xs">
+                <div x-data="{ showPwd: false }">
+                    <label for="kiosk-new-password" class="block text-xs font-bold text-slate-300 mb-1">New Password (min 6 characters)</label>
+                    <div class="relative">
+                        <input id="kiosk-new-password"
+                               :type="showPwd ? 'text' : 'password'"
+                               x-model="pwdForm.new_password"
+                               required
+                               minlength="6"
+                               placeholder="Choose a secure password"
+                               class="w-full pl-4 pr-10 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white text-xs focus:outline-none focus:ring-2 focus:ring-blue-500">
+                        <button type="button"
+                                @click="showPwd = !showPwd"
+                                :aria-label="showPwd ? 'Hide password' : 'Show password'"
+                                :aria-pressed="showPwd.toString()"
+                                class="absolute inset-y-0 right-0 flex items-center px-3 text-slate-400 hover:text-blue-500 focus:outline-none cursor-pointer transition-colors">
+                            <svg x-show="!showPwd" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/>
+                                <circle cx="12" cy="12" r="3"/>
+                            </svg>
+                            <svg x-show="showPwd" x-cloak class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"/>
+                                <path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"/>
+                                <path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"/>
+                                <path d="m2 2 20 20"/>
+                            </svg>
+                        </button>
+                    </div>
                 </div>
-                <div>
-                    <label class="block text-xs font-bold text-slate-300 mb-1">Confirm New Password</label>
-                    <input type="password" x-model="pwdForm.new_password_confirmation" required minlength="6" placeholder="Re-enter password"
-                           class="w-full px-4 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white text-xs">
+                <div x-data="{ showPwd: false }">
+                    <label for="kiosk-confirm-password" class="block text-xs font-bold text-slate-300 mb-1">Confirm New Password</label>
+                    <div class="relative">
+                        <input id="kiosk-confirm-password"
+                               :type="showPwd ? 'text' : 'password'"
+                               x-model="pwdForm.new_password_confirmation"
+                               required
+                               minlength="6"
+                               placeholder="Re-enter password"
+                               class="w-full pl-4 pr-10 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white text-xs focus:outline-none focus:ring-2 focus:ring-blue-500">
+                        <button type="button"
+                                @click="showPwd = !showPwd"
+                                :aria-label="showPwd ? 'Hide password' : 'Show password'"
+                                :aria-pressed="showPwd.toString()"
+                                class="absolute inset-y-0 right-0 flex items-center px-3 text-slate-400 hover:text-blue-500 focus:outline-none cursor-pointer transition-colors">
+                            <svg x-show="!showPwd" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/>
+                                <circle cx="12" cy="12" r="3"/>
+                            </svg>
+                            <svg x-show="showPwd" x-cloak class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"/>
+                                <path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"/>
+                                <path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"/>
+                                <path d="m2 2 20 20"/>
+                            </svg>
+                        </button>
+                    </div>
                 </div>
                 <button type="submit" :disabled="loading"
                         class="w-full py-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs shadow-md">
