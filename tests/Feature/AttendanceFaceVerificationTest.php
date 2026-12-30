@@ -17,6 +17,7 @@ use App\Services\RolePermissionService;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Storage;
 use Spatie\Permission\PermissionRegistrar;
 use Tests\TestCase;
@@ -328,9 +329,9 @@ class AttendanceFaceVerificationTest extends TestCase
     }
 
     /**
-     * Scenario 5: Paper photo / screen spoof is REJECTED by liveness detection.
+     * Scenario 5: Check-in succeeds using normal face capture without eye-blink or liveness rejection.
      */
-    public function test_check_in_blocked_when_live_photo_spoofs_liveness(): void
+    public function test_check_in_proceeds_with_normal_capture_without_eye_blink_or_liveness_check(): void
     {
         $this->enrollFaceProfile();
         $this->establishKioskSession();
@@ -342,24 +343,16 @@ class AttendanceFaceVerificationTest extends TestCase
             'longitude' => 73.9143000,
         ]);
 
-        $response->assertStatus(422);
+        $response->assertStatus(200);
         $response->assertJson([
-            'success' => false,
-            'error_code' => 'liveness_failed',
+            'success' => true,
         ]);
-        $this->assertStringContainsString('Liveness check failed', $response->json('message'));
 
-        // No attendance record created
-        $this->assertDatabaseCount('attendance_records', 0);
-        $this->assertDatabaseCount('attendance_punches', 0);
-
-        // Audit log captures spoof attempt
-        $this->assertDatabaseHas('attendance_face_verification_logs', [
+        $this->assertDatabaseHas('attendance_records', [
             'employee_id' => $this->employee->id,
-            'punch_type' => 'check_in',
-            'verification_status' => 'liveness_failed',
-            'is_liveness_verified' => false,
+            'face_verification_status' => 'verified',
         ]);
+        $this->assertDatabaseCount('attendance_punches', 1);
     }
 
     /**
@@ -516,78 +509,78 @@ class AttendanceFaceVerificationTest extends TestCase
     }
 
     /**
-     * Scenario 11: Active Liveness Challenge Initiation endpoint generates challenge.
+     * Scenario 11: Eye-blink liveness challenge route is removed and kiosk view renders without blink prompts.
      */
-    public function test_kiosk_challenge_init_generates_random_active_liveness_challenge(): void
+    public function test_kiosk_eye_blink_challenge_route_and_ui_prompts_are_removed(): void
     {
+        $this->assertFalse(Route::has('attendance.kiosk.challenge.init'));
+        $this->assertNull(config('face_verification.liveness_threshold'));
+
         $this->establishKioskSession();
 
-        $response = $this->postJson(route('attendance.kiosk.challenge.init'), [
-            'punch_type' => 'check_in',
-        ]);
-
-        $response->assertStatus(200);
-        $response->assertJson(['success' => true]);
-        $this->assertNotEmpty($response->json('challenge.challenge_id'));
-        $this->assertEquals('blink', $response->json('challenge.challenge_type'));
-        $this->assertEquals('Face detected. Please blink your eyes.', $response->json('challenge.instruction'));
+        $this->get(route('attendance.kiosk'))
+            ->assertOk()
+            ->assertDontSee('Eye blink verification failed')
+            ->assertDontSee('Please blink your eyes')
+            ->assertDontSee('Eye Blink Liveness Check');
     }
 
     /**
-     * Scenario 12: Multi-frame active liveness verification punch succeeds for live genuine user.
+     * Scenario 12: Direct check-in and check-out succeed via normal face matching without eye-blink challenge.
      */
-    public function test_multi_frame_challenge_punch_succeeds_with_genuine_frames(): void
+    public function test_direct_check_in_and_check_out_succeed_without_eye_blink_challenge(): void
     {
         $this->enrollFaceProfile();
         $this->establishKioskSession();
 
-        // Init challenge
-        $initRes = $this->postJson(route('attendance.kiosk.challenge.init'), ['punch_type' => 'check_in']);
-        $challengeId = $initRes->json('challenge.challenge_id');
-
-        $response = $this->postJson(route('attendance.kiosk.punch'), [
+        $checkIn = $this->postJson(route('attendance.kiosk.punch'), [
             'punch_type' => 'check_in',
-            'challenge_id' => $challengeId,
-            'frames' => [
-                $this->validLivePhoto,
-                $this->validLivePhoto,
-                $this->validLivePhoto,
-            ],
+            'photo_base64' => $this->validLivePhoto,
             'latitude' => 18.5679000,
             'longitude' => 73.9143000,
         ]);
 
-        $response->assertStatus(200);
-        $response->assertJson(['success' => true]);
+        $checkIn->assertStatus(200)->assertJson(['success' => true]);
+
+        $checkOut = $this->postJson(route('attendance.kiosk.punch'), [
+            'punch_type' => 'check_out',
+            'photo_base64' => $this->validLivePhoto,
+            'latitude' => 18.5679000,
+            'longitude' => 73.9143000,
+        ]);
+
+        $checkOut->assertStatus(200)->assertJson(['success' => true]);
+
         $record = AttendanceRecord::where('employee_id', $this->employee->id)->first();
         $this->assertNotNull($record);
+        $this->assertNotNull($record->check_in_at);
+        $this->assertNotNull($record->check_out_at);
         $this->assertEquals('verified', $record->face_verification_status);
         $this->assertEquals('verified', $record->verification_status);
     }
 
     /**
-     * Scenario 13: Multi-frame active liveness rejects spoof/screen attack.
+     * Scenario 13: Multi-frame payload backward compatibility still checks 1:1 face matching (rejects mismatch).
      */
-    public function test_multi_frame_challenge_punch_rejected_when_spoof_or_screen_detected(): void
+    public function test_multi_frame_payload_still_enforces_face_matching_without_blink_requirement(): void
     {
         $this->enrollFaceProfile();
         $this->establishKioskSession();
 
-        $initRes = $this->postJson(route('attendance.kiosk.challenge.init'), ['punch_type' => 'check_in']);
-        $challengeId = $initRes->json('challenge.challenge_id');
-
         $response = $this->postJson(route('attendance.kiosk.punch'), [
             'punch_type' => 'check_in',
-            'challenge_id' => $challengeId,
             'frames' => [
-                $this->spoofPhoto,
-                $this->spoofPhoto,
+                $this->mismatchPhoto,
+                $this->mismatchPhoto,
             ],
             'latitude' => 18.5679000,
             'longitude' => 73.9143000,
         ]);
 
-        $response->assertStatus(422);
+        $response->assertStatus(422)->assertJson([
+            'success' => false,
+            'error_code' => 'face_mismatch',
+        ]);
         $this->assertDatabaseMissing('attendance_records', [
             'employee_id' => $this->employee->id,
         ]);

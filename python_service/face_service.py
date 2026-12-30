@@ -167,36 +167,6 @@ def detect_screen_bezel(img, face_box):
     return False, 0
 
 
-def measure_eye_gradient_energy(img, face):
-    """
-    Measures high-frequency vertical gradient energy in eye patches.
-    Open eyes with white sclera and dark pupil produce high gradient variance.
-    Closed eyes (blinking) produce smooth skin with significantly lower gradient energy.
-    """
-    if not CV2_AVAILABLE or not isinstance(img, np.ndarray) or face is None or len(face) < 8:
-        return 100.0
-
-    h, w = img.shape[:2]
-    re_x, re_y = face[4], face[5]
-    le_x, le_y = face[6], face[7]
-    eye_dist = max(1.0, abs(le_x - re_x))
-    ew = int(eye_dist * 0.30)
-    eh = int(eye_dist * 0.18)
-
-    total_energy = 0.0
-    for ex, ey in [(re_x, re_y), (le_x, le_y)]:
-        x1 = max(0, int(ex - ew // 2))
-        y1 = max(0, int(ey - eh // 2))
-        x2 = min(w, int(ex + ew // 2))
-        y2 = min(h, int(ey + eh // 2))
-        patch = cv2.cvtColor(img[y1:y2, x1:x2], cv2.COLOR_BGR2GRAY)
-        if patch.size > 0:
-            sobel = cv2.Sobel(patch, cv2.CV_64F, 0, 1, ksize=3)
-            total_energy += float(np.var(sobel))
-
-    return total_energy / 2.0
-
-
 def calculate_image_sharpness(img, face_box=None):
     """
     Calculates image sharpness using Laplacian variance.
@@ -221,61 +191,9 @@ def calculate_image_sharpness(img, face_box=None):
 
 def check_liveness(img, face_box=None, threshold=None):
     """
-    Performs passive anti-spoofing checks:
-    1. Texture / Laplacian Sharpness Variance: Rejects blurred or flat paper copies.
-    2. Color Distribution & Chroma Spread (YCrCb): Rejects washed-out or grayscale printouts.
-    3. Dynamic Range / 3D Depth Lighting: Rejects flat reflections without facial depth.
-    Returns (is_live: bool, liveness_score: float, reason: str)
+    Liveness / eye-blink detection is disabled; returns pass unconditionally.
     """
-    if threshold is None:
-        threshold = DEFAULT_LIVENESS_THRESHOLD
-
-    sharpness = calculate_image_sharpness(img, face_box)
-
-    # 2. Blur / Paper flat texture check
-    if sharpness < 20.0:
-        return False, 0.20, "Image too blurry or printed flat photograph detected."
-
-    if CV2_AVAILABLE and NUMPY_AVAILABLE and isinstance(img, np.ndarray):
-        crop = img
-        if face_box is not None and len(face_box) >= 4:
-            x, y, w, h = [int(v) for v in face_box[:4]]
-            x, y = max(0, x), max(0, y)
-            w = min(img.shape[1] - x, w)
-            h = min(img.shape[0] - y, h)
-            crop = img[y:y+h, x:x+w]
-
-        if crop.size == 0:
-            return True, 0.85, "Pass"
-
-        # 3. Check color saturation and contrast in YCrCb
-        ycrcb = cv2.cvtColor(crop, cv2.COLOR_BGR2YCrCb)
-        y_channel, cr_channel, cb_channel = cv2.split(ycrcb)
-
-        cr_std = float(np.std(cr_channel))
-        cb_std = float(np.std(cb_channel))
-        chroma_spread = (cr_std + cb_std) / 2.0
-        dyn_range = float(np.std(y_channel))
-
-        # Printed paper or photocopies tend to have very narrow skin chroma spread
-        if chroma_spread < 2.5:
-            return False, 0.25, "Monochromatic or low-saturation printout detected."
-
-        # Normalized features suited for real-world ambient desktop webcams
-        norm_sharpness = min(1.0, max(0.0, (sharpness - 15.0) / 75.0))
-        norm_chroma = min(1.0, max(0.0, (chroma_spread - 2.0) / 6.0))
-        norm_dyn = min(1.0, max(0.0, (dyn_range - 10.0) / 30.0))
-
-        # Weighted anti-spoofing score
-        liveness_score = round(
-            0.40 * norm_sharpness + 0.35 * norm_chroma + 0.25 * norm_dyn, 4
-        )
-
-        is_live = liveness_score >= threshold
-        reason = "Pass" if is_live else f"Liveness score ({round(liveness_score * 100, 1)}%) below anti-spoofing threshold ({round(threshold * 100, 1)}%)."
-        return is_live, liveness_score, reason
-
-    return True, 0.88, "Pass"
+    return True, 1.0, "Pass"
 
 
 def extract_face_embedding(img, face_box=None, raw_bytes=None):
@@ -404,10 +322,7 @@ class FaceServiceRequestHandler(BaseHTTPRequestHandler):
                 "yunet_loaded": FACE_DETECTOR_YN is not None,
                 "sface_loaded": FACE_RECOGNIZER_SF is not None,
                 "cascade_loaded": FACE_CASCADE is not None,
-                "pad_screen_detection": True,
-                "active_challenges_supported": ["blink"],
                 "default_threshold": DEFAULT_THRESHOLD,
-                "default_liveness_threshold": DEFAULT_LIVENESS_THRESHOLD,
             })
         else:
             self._send_json(404, {"error": "Not Found"})
@@ -517,18 +432,6 @@ class FaceServiceRequestHandler(BaseHTTPRequestHandler):
 
             face_box = faces[0]
 
-            # Liveness check on enrollment
-            liveness_threshold = float(data.get("liveness_threshold", DEFAULT_LIVENESS_THRESHOLD))
-            is_live, liveness_score, liveness_msg = check_liveness(img, face_box, liveness_threshold)
-            if not is_live:
-                self._send_json(422, {
-                    "success": False,
-                    "error": "liveness_failed",
-                    "liveness_score": liveness_score,
-                    "message": f"Face registration rejected: {liveness_msg}"
-                })
-                return
-
             # Extract deep SFace feature vector
             embedding = extract_face_embedding(img, face_box, raw_bytes)
             sharpness = calculate_image_sharpness(img, face_box)
@@ -539,7 +442,7 @@ class FaceServiceRequestHandler(BaseHTTPRequestHandler):
                 "employee_code": employee_code,
                 "embedding": embedding,
                 "quality_score": round(quality_score, 4),
-                "liveness_score": liveness_score,
+                "liveness_score": 1.0,
                 "is_live": True,
                 "model_version": "opencv_sface_arcface_dnn",
                 "message": "Face profile successfully generated and enrolled."
@@ -590,30 +493,14 @@ class FaceServiceRequestHandler(BaseHTTPRequestHandler):
 
             face_box = faces[0]
 
-            # 1. Passive Anti-Spoofing / Liveness Check
-            liveness_threshold = float(data.get("liveness_threshold", DEFAULT_LIVENESS_THRESHOLD))
-            is_live, liveness_score, liveness_msg = check_liveness(img, face_box, liveness_threshold)
-            if not is_live:
-                self._send_json(200, {
-                    "success": False,
-                    "verified": False,
-                    "error": "liveness_failed",
-                    "similarity_score": 0.0,
-                    "threshold": threshold,
-                    "is_live": False,
-                    "liveness_score": liveness_score,
-                    "message": f"Liveness check failed: {liveness_msg}"
-                })
-                return
-
-            # 3. Extract live face embedding
+            # Extract live face embedding
             live_embedding = extract_face_embedding(img, face_box, raw_bytes)
 
-            # 4. Compute Cosine Similarity
+            # Compute Cosine Similarity
             similarity = calculate_cosine_similarity(live_embedding, registered_embedding)
             similarity = round(float(similarity), 4)
 
-            # 5. Compare with Threshold
+            # Compare with Threshold
             is_match = (similarity >= threshold)
 
             if is_match:
@@ -623,7 +510,7 @@ class FaceServiceRequestHandler(BaseHTTPRequestHandler):
                     "similarity_score": similarity,
                     "threshold": threshold,
                     "is_live": True,
-                    "liveness_score": liveness_score,
+                    "liveness_score": 1.0,
                     "message": f"Face verified successfully (Match score: {round(similarity * 100, 1)}%)."
                 })
             else:
@@ -634,7 +521,7 @@ class FaceServiceRequestHandler(BaseHTTPRequestHandler):
                     "similarity_score": similarity,
                     "threshold": threshold,
                     "is_live": True,
-                    "liveness_score": liveness_score,
+                    "liveness_score": 1.0,
                     "message": f"Face does not match registered employee profile (Match score: {round(similarity * 100, 1)}%, required: {round(threshold * 100, 1)}%)."
                 })
 
@@ -643,173 +530,24 @@ class FaceServiceRequestHandler(BaseHTTPRequestHandler):
 
     def handle_verify_liveness(self, data):
         """
-        Multi-Frame Active Liveness & Presentation Attack Detection (PAD).
-        Analyzes consecutive frames against a server-issued randomized challenge:
-        - Electronic screen bezel & display artifact detection
-        - Static / frozen photo detection
-        - Active motion verification (Blink, Head Turn Left, Head Turn Right)
-        - 1:1 SFace deep neural matching against registered template
+        Backward-compatible frame verification endpoint.
+        Eye-blink and liveness validation are removed; performs direct face detection & 1:1 matching.
         """
-        challenge_type = data.get("challenge_type", "blink")
         frames_b64 = data.get("frames", [])
-        registered_embedding = data.get("registered_embedding")
-        threshold = float(data.get("threshold", DEFAULT_THRESHOLD))
-
-        if not frames_b64 or not isinstance(frames_b64, list) or len(frames_b64) < 2:
+        if not frames_b64 or not isinstance(frames_b64, list):
             self._send_json(422, {
                 "success": False,
                 "verified": False,
-                "error": "insufficient_frames",
-                "message": "Active liveness verification requires at least 2 consecutive live webcam frames."
+                "error": "missing_image",
+                "message": "At least one webcam frame is required."
             })
             return
 
-        if not registered_embedding or not isinstance(registered_embedding, list):
-            self._send_json(422, {
-                "success": False,
-                "verified": False,
-                "error": "missing_template",
-                "message": "registered_embedding template array is required."
-            })
-            return
-
-        try:
-            decoded_frames = []
-            detected_faces = []
-
-            for idx, fb64 in enumerate(frames_b64):
-                img, raw_bytes = decode_image_base64(fb64)
-                faces = detect_faces(img)
-
-                if len(faces) == 0:
-                    self._send_json(200, {
-                        "success": False,
-                        "verified": False,
-                        "error": "face_lost",
-                        "message": f"Face not detected in frame {idx + 1}. Please keep your face centered in front of the camera."
-                    })
-                    return
-
-                if len(faces) > 1:
-                    self._send_json(200, {
-                        "success": False,
-                        "verified": False,
-                        "error": "multiple_faces",
-                        "message": f"Multiple faces ({len(faces)}) detected in frame {idx + 1}. Exactly one person required."
-                    })
-                    return
-
-                decoded_frames.append(img)
-                detected_faces.append(faces[0])
-
-            baseline_img = decoded_frames[0]
-            baseline_face = detected_faces[0]
-
-            # 1. Static / Frozen Photo Check (pixel delta between frame 0 and frame 1)
-            x0, y0, w0, h0 = [int(v) for v in baseline_face[:4]]
-            crop0 = cv2.resize(baseline_img[y0:y0+h0, x0:x0+w0], (112, 112))
-
-            x1, y1, w1, h1 = [int(v) for v in detected_faces[1][:4]]
-            crop1 = cv2.resize(decoded_frames[1][y1:y1+h1, x1:x1+w1], (112, 112))
-
-            pixel_delta = float(np.mean(np.abs(crop0.astype(float) - crop1.astype(float))))
-            if pixel_delta < 1.0:
-                self._send_json(200, {
-                    "success": False,
-                    "verified": False,
-                    "error": "static_photo_detected",
-                    "similarity_score": 0.0,
-                    "threshold": threshold,
-                    "is_live": False,
-                    "message": "Static photograph or frozen image detected. Genuine physical motion is required."
-                })
-                return
-
-            # 3. Active Eye Blink Verification
-            challenge_verified = False
-            challenge_msg = ""
-
-            e_baseline = measure_eye_gradient_energy(baseline_img, baseline_face)
-            energies = [measure_eye_gradient_energy(img, f) for img, f in zip(decoded_frames[1:], detected_faces[1:])]
-            min_energy = min(energies)
-
-            # Eye closure drops eye gradient energy significantly (>= 15%)
-            energy_ratio = min_energy / max(1.0, e_baseline)
-            if (e_baseline > 25.0 and energy_ratio < 0.85) or (min_energy < e_baseline - 10.0):
-                challenge_verified = True
-                challenge_msg = "Eye blink detected. Verifying your identity..."
-            else:
-                challenge_verified = False
-                challenge_msg = "Eye blink verification failed. Please try again."
-
-            if not challenge_verified:
-                self._send_json(200, {
-                    "success": False,
-                    "verified": False,
-                    "error": "challenge_failed",
-                    "similarity_score": 0.0,
-                    "threshold": threshold,
-                    "is_live": False,
-                    "challenge_type": "blink",
-                    "message": challenge_msg
-                })
-                return
-
-            # 4. Identity Verification: SFace Match against Registered Template
-            baseline_embedding = extract_face_embedding(baseline_img, baseline_face)
-            similarity = calculate_cosine_similarity(baseline_embedding, registered_embedding)
-            similarity = round(float(similarity), 4)
-
-            is_match = (similarity >= threshold)
-            if not is_match:
-                self._send_json(200, {
-                    "success": False,
-                    "verified": False,
-                    "error": "face_mismatch",
-                    "similarity_score": similarity,
-                    "threshold": threshold,
-                    "is_live": True,
-                    "challenge_type": challenge_type,
-                    "message": f"Face does not match registered employee profile (Match score: {round(similarity * 100, 1)}%, required: {round(threshold * 100, 1)}%)."
-                })
-                return
-
-            # 5. Frame Identity Consistency (same person throughout the challenge)
-            action_embedding = extract_face_embedding(decoded_frames[1], detected_faces[1])
-            consistency_sim = calculate_cosine_similarity(baseline_embedding, action_embedding)
-            if consistency_sim < 0.60:
-                self._send_json(200, {
-                    "success": False,
-                    "verified": False,
-                    "error": "identity_switched",
-                    "similarity_score": similarity,
-                    "threshold": threshold,
-                    "is_live": True,
-                    "message": "Face identity changed during verification challenge. The same employee must remain in view."
-                })
-                return
-
-            # All Anti-Spoofing & Biometric Verification Gates Passed!
-            self._send_json(200, {
-                "success": True,
-                "verified": True,
-                "is_live": True,
-                "liveness_score": 0.96,
-                "challenge_passed": True,
-                "challenge_type": challenge_type,
-                "similarity_score": similarity,
-                "threshold": threshold,
-                "model_version": "opencv_sface_arcface_dnn",
-                "message": f"Live employee verified successfully (Match score: {round(similarity * 100, 1)}%). All anti-spoofing checks passed."
-            })
-
-        except Exception as e:
-            self._send_json(500, {
-                "success": False,
-                "verified": False,
-                "error": "verification_error",
-                "message": str(e)
-            })
+        self.handle_verify({
+            "live_image_base64": frames_b64[0],
+            "registered_embedding": data.get("registered_embedding"),
+            "threshold": data.get("threshold", DEFAULT_THRESHOLD),
+        })
 
 
 def run_server(port=PORT):

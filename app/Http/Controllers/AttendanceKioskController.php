@@ -195,34 +195,6 @@ class AttendanceKioskController extends Controller
     }
 
     /**
-     * Initialize a dynamic randomized liveness challenge for active anti-spoofing verification.
-     */
-    public function initChallenge(Request $request): JsonResponse
-    {
-        $kioskEmployeeId = session('kiosk_employee_id');
-        if (! $kioskEmployeeId) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Session expired. Please sign in with your employee code.',
-                'redirect' => route('attendance.kiosk'),
-            ], 401);
-        }
-
-        $employee = Employee::find($kioskEmployeeId);
-        if (! $employee) {
-            return response()->json(['success' => false, 'message' => 'Employee record not found.'], 404);
-        }
-
-        $punchType = $request->input('punch_type', 'check_in');
-        $challenge = $this->attendanceService->generateLivenessChallenge($employee, $punchType);
-
-        return response()->json([
-            'success' => true,
-            'challenge' => $challenge,
-        ]);
-    }
-
-    /**
      * Process Check In or Check Out punch from the kiosk.
      */
     public function punch(Request $request): JsonResponse
@@ -244,9 +216,8 @@ class AttendanceKioskController extends Controller
         $validated = $request->validate([
             'punch_type' => 'required|in:check_in,check_out',
             'photo_base64' => 'nullable|string',
-            'frames' => 'nullable|array|min:2|max:5',
+            'frames' => 'nullable|array|min:1|max:5',
             'frames.*' => 'string',
-            'challenge_id' => 'nullable|string',
             'latitude' => 'required|numeric|between:-90,90',
             'longitude' => 'required|numeric|between:-180,180',
             'device_fingerprint' => 'nullable|string|max:150',
@@ -267,7 +238,6 @@ class AttendanceKioskController extends Controller
             'longitude' => isset($validated['longitude']) ? (float) $validated['longitude'] : null,
             'photo_base64' => $validated['photo_base64'] ?? ($validated['frames'][0] ?? null),
             'frames' => $validated['frames'] ?? null,
-            'challenge_id' => $validated['challenge_id'] ?? null,
             'ip_address' => $request->ip(),
             'user_agent' => $request->userAgent(),
             'device_fingerprint' => $validated['device_fingerprint'] ?? null,

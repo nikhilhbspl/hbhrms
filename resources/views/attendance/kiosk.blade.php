@@ -226,8 +226,7 @@
                     </div>
 
                     <!-- Webcam Feed Box -->
-                    <div class="relative aspect-4/3 w-full max-w-md mx-auto rounded-2xl overflow-hidden bg-black border-2 border-slate-700 flex items-center justify-center shadow-inner group"
-                         :class="{ 'ring-4 ring-amber-500/60 border-amber-400': challengeActive && challengeStep === 2, 'ring-4 ring-blue-500/60 border-blue-400': challengeActive && challengeStep === 1 }">
+                    <div class="relative aspect-4/3 w-full max-w-md mx-auto rounded-2xl overflow-hidden bg-black border-2 border-slate-700 flex items-center justify-center shadow-inner group">
                         
                         <!-- Video element -->
                         <video x-ref="videoElement" autoplay playsinline muted class="w-full h-full object-cover transform -scale-x-100"></video>
@@ -235,40 +234,11 @@
                         <!-- Hidden Canvas for frame snapshot -->
                         <canvas x-ref="canvasElement" class="hidden" width="640" height="480"></canvas>
 
-                        <!-- Standard Face Outline Guide (shown when idle) -->
-                        <div x-show="!challengeActive" class="absolute inset-0 pointer-events-none border-2 border-dashed border-blue-400/40 rounded-2xl m-8 flex items-center justify-center">
+                        <!-- Standard Face Outline Guide -->
+                        <div class="absolute inset-0 pointer-events-none border-2 border-dashed border-blue-400/40 rounded-2xl m-8 flex items-center justify-center">
                             <div class="text-[11px] font-bold bg-slate-900/80 text-blue-300 px-3 py-1 rounded-full backdrop-blur-xs flex items-center gap-1.5">
                                 <span>👤</span>
                                 <span>Position your face inside the frame.</span>
-                            </div>
-                        </div>
-
-                        <!-- ACTIVE EYE BLINK LIVENESS HUD OVERLAY -->
-                        <div x-show="challengeActive" x-cloak
-                             class="absolute inset-0 pointer-events-none flex flex-col justify-between p-4 bg-slate-950/30 backdrop-blur-[2px]">
-                            <!-- Top Badge -->
-                            <div class="flex items-center justify-between">
-                                <span class="px-3 py-1 rounded-full text-[11px] font-extrabold uppercase tracking-wider text-amber-200 bg-amber-500/30 border border-amber-400/50 flex items-center gap-1.5 shadow-lg animate-pulse">
-                                    <span class="w-2 h-2 rounded-full bg-amber-400 animate-ping"></span>
-                                    <span>Eye Blink Liveness Check</span>
-                                </span>
-                            </div>
-
-                            <!-- Central Prompt Animation -->
-                            <div class="flex flex-col items-center justify-center text-center space-y-2">
-                                <div class="w-16 h-16 rounded-3xl bg-slate-900/90 border-2 border-amber-400/80 shadow-2xl flex items-center justify-center text-3xl transform transition-transform duration-300 scale-110">
-                                    <span x-text="challengeIcon">👁️</span>
-                                </div>
-                                <div class="bg-slate-900/95 border border-slate-700 px-4 py-2 rounded-2xl shadow-xl max-w-[85%]">
-                                    <p class="text-sm font-extrabold text-white" x-text="challengeInstruction"></p>
-                                </div>
-                            </div>
-
-                            <!-- Bottom Warning -->
-                            <div class="text-center">
-                                <span class="text-[10px] font-semibold text-slate-400 bg-slate-900/80 px-2.5 py-1 rounded-full border border-slate-800">
-                                    PAD Protection: Electronic screens & printed photos are rejected
-                                </span>
                             </div>
                         </div>
 
@@ -411,17 +381,6 @@
                 punchResult: null,
                 countdown: 0,
                 countdownInterval: null,
-
-                // Active Liveness Challenge State
-                challengeActive: false,
-                challengeStep: 0,
-                challengeIcon: '👤',
-                challengeTitle: '',
-                challengeInstruction: '',
-
-                helperSleep(ms) {
-                    return new Promise(resolve => setTimeout(resolve, ms));
-                },
 
                 // Voice Announcements via Browser SpeechSynthesis API (Female Voice)
                 speak(text) {
@@ -703,7 +662,7 @@
                     }
                 },
 
-                // Capture Multi-Frame Active Liveness & Submit Attendance Punch
+                // Capture Face Frame & Submit Attendance Punch
                 async captureAndPunch(punchType) {
                     this.punchResult = null;
                     this.loading = true;
@@ -736,83 +695,18 @@
                     }
 
                     const ctx = canvas.getContext('2d');
+                    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+                    const photoBase64 = canvas.toDataURL('image/jpeg', 0.85);
+                    this.actionStatusText = 'Verifying face biometrics...';
 
-                    // 3. Request randomized server-side active liveness challenge
-                    this.actionStatusText = 'Starting active anti-spoofing verification...';
-                    let challengeData = null;
-                    try {
-                        const chRes = await fetch("{{ route('attendance.kiosk.challenge.init') }}", {
-                            method: 'POST',
-                            headers: {
-                                'Content-Type': 'application/json',
-                                'X-CSRF-TOKEN': '{{ csrf_token() }}'
-                            },
-                            body: JSON.stringify({ punch_type: punchType })
-                        });
-                        const chJson = await chRes.json();
-                        if (chRes.ok && chJson.success && chJson.challenge) {
-                            challengeData = chJson.challenge;
-                        }
-                    } catch (e) {
-                        console.warn('Challenge init error, proceeding with standard capture:', e);
-                    }
-
-                    const frames = [];
-
-                    if (challengeData) {
-                        // --- MULTI-FRAME EYE BLINK LIVENESS FLOW ---
-                        this.challengeActive = true;
-
-                        // Step 1: Initial Face Alignment (Baseline frame)
-                        this.challengeStep = 1;
-                        this.challengeIcon = '👤';
-                        this.challengeTitle = 'Position Face';
-                        this.challengeInstruction = 'Position your face inside the frame.';
-                        this.actionStatusText = 'Position your face inside the frame.';
-                        await this.helperSleep(600);
-
-                        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-                        frames.push(canvas.toDataURL('image/jpeg', 0.85));
-
-                        // Step 2: Prompt to blink eyes
-                        this.challengeStep = 2;
-                        this.challengeIcon = '👁️';
-                        this.challengeTitle = 'Eye Blink Verification';
-                        this.challengeInstruction = 'Face detected. Please blink your eyes.';
-                        this.actionStatusText = 'Face detected. Please blink your eyes.';
-                        await this.helperSleep(900);
-
-                        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-                        frames.push(canvas.toDataURL('image/jpeg', 0.85));
-
-                        // Step 3: Brief recovery frame
-                        await this.helperSleep(350);
-                        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-                        frames.push(canvas.toDataURL('image/jpeg', 0.85));
-
-                        this.challengeActive = false;
-                        this.actionStatusText = 'Eye blink detected. Verifying your identity...';
-                    } else {
-                        // Single frame capture fallback
-                        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-                        frames.push(canvas.toDataURL('image/jpeg', 0.85));
-                        this.actionStatusText = 'Verifying face biometrics...';
-                    }
-
-                    // 4. Submit Punch with Biometric Verification
+                    // 3. Submit Punch with Biometric Face Matching
                     try {
                         const payload = {
                             punch_type: punchType,
                             latitude: liveLocation.lat,
-                            longitude: liveLocation.lng
+                            longitude: liveLocation.lng,
+                            photo_base64: photoBase64
                         };
-
-                        if (challengeData && frames.length >= 2) {
-                            payload.challenge_id = challengeData.challenge_id;
-                            payload.frames = frames;
-                        } else {
-                            payload.photo_base64 = frames[0];
-                        }
 
                         const res = await fetch("{{ route('attendance.kiosk.punch') }}", {
                             method: 'POST',
@@ -842,9 +736,6 @@
                             }
                             this.speak('Thank you.');
                         } else {
-                            if (data.error_code === 'challenge_failed' || (data.message && data.message.toLowerCase().includes('blink'))) {
-                                data.message = 'Eye blink verification failed. Please try again.';
-                            }
                             this.speak('Please try again.');
                         }
 
@@ -870,7 +761,6 @@
                     } catch (err) {
                         this.loading = false;
                         this.actionStatusText = '';
-                        this.challengeActive = false;
                         this.punchResult = {
                             success: false,
                             message: err.message || 'Network error while recording attendance punch. Please try again.'

@@ -23,8 +23,6 @@ class FaceVerificationService
 
     protected float $similarityThreshold;
 
-    protected float $livenessThreshold;
-
     protected int $timeoutSeconds;
 
     protected bool $simulationMode;
@@ -34,7 +32,6 @@ class FaceVerificationService
         $this->serviceUrl = rtrim((string) config('face_verification.service_url', 'http://127.0.0.1:5050'), '/');
         $this->apiKey = (string) config('face_verification.api_key', 'highbrow_hr_face_secure_key_2026');
         $this->similarityThreshold = (float) config('face_verification.similarity_threshold', 0.60);
-        $this->livenessThreshold = (float) config('face_verification.liveness_threshold', 0.50);
         $this->timeoutSeconds = (int) config('face_verification.timeout_seconds', 10);
         $this->simulationMode = (bool) config('face_verification.simulation_mode', false);
     }
@@ -137,7 +134,6 @@ class FaceVerificationService
                     ->post("{$this->serviceUrl}/api/face/enroll", [
                         'image_base64' => $photoBase64,
                         'employee_code' => $employee->employee_code,
-                        'liveness_threshold' => $this->livenessThreshold,
                     ]);
 
                 if ($response->successful() && $response->json('success') === true) {
@@ -323,7 +319,6 @@ class FaceVerificationService
                         'live_image_base64' => $livePhotoBase64,
                         'registered_embedding' => $registeredEmbedding,
                         'threshold' => $this->similarityThreshold,
-                        'liveness_threshold' => $this->livenessThreshold,
                     ]);
 
                 if ($response->successful()) {
@@ -372,11 +367,11 @@ class FaceVerificationService
             }
         }
 
-        // 4. Parse results
+        // 4. Parse results (verifyFace single-frame flow)
         $isVerified = (bool) ($verifyResult['verified'] ?? false);
-        $isLive = (bool) ($verifyResult['is_live'] ?? false);
+        $isLive = (bool) ($verifyResult['is_live'] ?? $isVerified);
         $similarity = isset($verifyResult['similarity_score']) ? (float) $verifyResult['similarity_score'] : 0.0;
-        $livenessScore = isset($verifyResult['liveness_score']) ? (float) $verifyResult['liveness_score'] : 0.0;
+        $livenessScore = isset($verifyResult['liveness_score']) ? (float) $verifyResult['liveness_score'] : ($isVerified ? 1.0 : 0.0);
         $errorCode = $verifyResult['error'] ?? ($isVerified ? null : 'verification_failed');
         $status = $isVerified ? 'success' : ($errorCode ?: 'face_mismatch');
 
@@ -412,7 +407,7 @@ class FaceVerificationService
     }
 
     /**
-     * Verify employee active multi-frame liveness challenge and 1:1 facial matching.
+     * Backward-compatible multi-frame helper delegating directly to single-frame face matching.
      *
      * @param  array<string>  $frames
      * @return array{verified: bool, similarity_score?: float|null, is_liveness_verified: bool, liveness_score?: float|null, error_code?: string|null, message: string, log?: AttendanceFaceVerificationLog}
@@ -426,168 +421,9 @@ class FaceVerificationService
         ?AttendanceRecord $record = null,
         ?AttendancePunch $punch = null
     ): array {
-        $now = Carbon::now();
+        $primaryPhoto = (string) ($frames[0] ?? '');
 
-        // 1. Verify that employee has an active registered face profile
-        $activeProfile = EmployeeFaceProfile::where('employee_id', $employee->id)
-            ->where('is_active', true)
-            ->first();
-
-        if (! $activeProfile) {
-            $log = AttendanceFaceVerificationLog::create([
-                'company_id' => $employee->company_id,
-                'employee_id' => $employee->id,
-                'attendance_record_id' => $record?->id,
-                'attendance_punch_id' => $punch?->id,
-                'punch_type' => $punchType,
-                'verification_status' => 'not_registered',
-                'threshold_applied' => $this->similarityThreshold,
-                'is_liveness_verified' => false,
-                'ip_address' => $ipAddress,
-                'error_details' => 'Employee does not have an active registered face profile.',
-            ]);
-
-            return [
-                'verified' => false,
-                'similarity_score' => 0.0,
-                'is_liveness_verified' => false,
-                'liveness_score' => 0.0,
-                'error_code' => 'face_not_registered',
-                'message' => 'Face not registered. Please contact HR to register your biometric face profile before recording attendance.',
-                'log' => $log,
-            ];
-        }
-
-        // 2. Safely decrypt registered template
-        $registeredEmbedding = $activeProfile->getDecryptedEmbedding();
-        if (! $registeredEmbedding || ! is_array($registeredEmbedding)) {
-            $log = AttendanceFaceVerificationLog::create([
-                'company_id' => $employee->company_id,
-                'employee_id' => $employee->id,
-                'attendance_record_id' => $record?->id,
-                'attendance_punch_id' => $punch?->id,
-                'punch_type' => $punchType,
-                'verification_status' => 'service_unavailable',
-                'threshold_applied' => $this->similarityThreshold,
-                'is_liveness_verified' => false,
-                'ip_address' => $ipAddress,
-                'error_details' => 'Failed to decrypt registered biometric template.',
-            ]);
-
-            return [
-                'verified' => false,
-                'similarity_score' => 0.0,
-                'is_liveness_verified' => false,
-                'liveness_score' => 0.0,
-                'error_code' => 'corrupt_template',
-                'message' => 'Registered biometric template is unreadable. Please request HR to re-register your face profile.',
-                'log' => $log,
-            ];
-        }
-
-        // 3. Call Python Face Verification Microservice (or simulation)
-        $verifyResult = null;
-
-        if ($this->shouldSimulate()) {
-            $combinedFrames = implode(' ', $frames);
-            $verifyResult = $this->simulateVerification($combinedFrames);
-        } else {
-            try {
-                $response = Http::withHeaders(['X-API-KEY' => $this->apiKey])
-                    ->timeout($this->timeoutSeconds + 5)
-                    ->post("{$this->serviceUrl}/api/face/verify-liveness", [
-                        'challenge_type' => $challengeType,
-                        'frames' => $frames,
-                        'registered_embedding' => $registeredEmbedding,
-                        'threshold' => $this->similarityThreshold,
-                        'liveness_threshold' => $this->livenessThreshold,
-                    ]);
-
-                if ($response->successful()) {
-                    $verifyResult = $response->json();
-                } else {
-                    $errorData = $response->json();
-                    $verifyResult = [
-                        'success' => false,
-                        'verified' => false,
-                        'error' => $errorData['error'] ?? 'service_error',
-                        'similarity_score' => $errorData['similarity_score'] ?? 0.0,
-                        'is_live' => $errorData['is_live'] ?? false,
-                        'liveness_score' => $errorData['liveness_score'] ?? 0.0,
-                        'message' => $errorData['message'] ?? 'Multi-frame liveness verification failed.',
-                    ];
-                }
-            } catch (Throwable $e) {
-                Log::error('[FaceVerificationService] Liveness challenge connection error: '.$e->getMessage());
-
-                if (config('face_verification.simulation_mode')) {
-                    $verifyResult = $this->simulateVerification(implode(' ', $frames));
-                } else {
-                    $log = AttendanceFaceVerificationLog::create([
-                        'company_id' => $employee->company_id,
-                        'employee_id' => $employee->id,
-                        'attendance_record_id' => $record?->id,
-                        'attendance_punch_id' => $punch?->id,
-                        'punch_type' => $punchType,
-                        'verification_status' => 'service_unavailable',
-                        'threshold_applied' => $this->similarityThreshold,
-                        'is_liveness_verified' => false,
-                        'ip_address' => $ipAddress,
-                        'error_details' => 'Microservice unreachable: '.$e->getMessage(),
-                    ]);
-
-                    return [
-                        'verified' => false,
-                        'similarity_score' => 0.0,
-                        'is_liveness_verified' => false,
-                        'liveness_score' => 0.0,
-                        'error_code' => 'service_unavailable',
-                        'message' => 'Biometric face verification service is unavailable. Please try again or notify IT support.',
-                        'log' => $log,
-                    ];
-                }
-            }
-        }
-
-        // 4. Parse results
-        $isVerified = (bool) ($verifyResult['verified'] ?? false);
-        $isLive = (bool) ($verifyResult['is_live'] ?? false);
-        $similarity = isset($verifyResult['similarity_score']) ? (float) $verifyResult['similarity_score'] : 0.0;
-        $livenessScore = isset($verifyResult['liveness_score']) ? (float) $verifyResult['liveness_score'] : 0.0;
-        $errorCode = $verifyResult['error'] ?? ($isVerified ? null : 'verification_failed');
-        $status = $isVerified ? 'success' : ($errorCode ?: 'face_mismatch');
-
-        // 5. Store audit log
-        $log = AttendanceFaceVerificationLog::create([
-            'company_id' => $employee->company_id,
-            'employee_id' => $employee->id,
-            'attendance_record_id' => $record?->id,
-            'attendance_punch_id' => $punch?->id,
-            'punch_type' => $punchType,
-            'verification_status' => $status,
-            'similarity_score' => $similarity,
-            'threshold_applied' => $this->similarityThreshold,
-            'is_liveness_verified' => $isLive,
-            'liveness_score' => $livenessScore,
-            'ip_address' => $ipAddress,
-            'error_details' => $isVerified ? null : ($verifyResult['message'] ?? 'Liveness verification failed.'),
-            'metadata' => [
-                'model_version' => $activeProfile->model_version,
-                'profile_id' => $activeProfile->id,
-                'challenge_type' => $challengeType,
-                'frames_count' => count($frames),
-            ],
-        ]);
-
-        return [
-            'verified' => $isVerified,
-            'similarity_score' => $similarity,
-            'is_liveness_verified' => $isLive,
-            'liveness_score' => $livenessScore,
-            'error_code' => $errorCode,
-            'message' => $verifyResult['message'] ?? ($isVerified ? 'Face verified successfully with active liveness check.' : 'Liveness verification failed.'),
-            'log' => $log,
-        ];
+        return $this->verifyFace($employee, $primaryPhoto, $punchType, $ipAddress, $record, $punch);
     }
 
     /**
@@ -681,19 +517,6 @@ class FaceVerificationService
         }
 
         $checkString = strtolower($livePhotoBase64.' '.$decoded);
-
-        if (str_contains($checkString, 'spoof') || str_contains($checkString, 'screen') || str_contains($checkString, 'paper')) {
-            return [
-                'success' => false,
-                'verified' => false,
-                'error' => 'liveness_failed',
-                'similarity_score' => 0.0,
-                'threshold' => $this->similarityThreshold,
-                'is_live' => false,
-                'liveness_score' => 0.22,
-                'message' => 'Liveness check failed: Monochromatic or low-saturation printout detected.',
-            ];
-        }
 
         if (str_contains($checkString, 'mismatch') || str_contains($checkString, 'stranger')) {
             return [

@@ -739,7 +739,7 @@ function employeeProfilePage() {
             }
 
             this.enrollLoading = true;
-            this.enrollStatusText = 'Extracting 512-d biometric embedding & testing anti-spoofing liveness...';
+            this.enrollStatusText = 'Extracting 512-d biometric facial embedding...';
 
             try {
                 const res = await fetch('{{ route('employees.face.register', $employee) }}', {

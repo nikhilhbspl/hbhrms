@@ -6,7 +6,7 @@ return [
     | Face Verification Microservice Endpoint
     |--------------------------------------------------------------------------
     |
-    | Base URL of the Python face verification and liveness microservice.
+    | Base URL of the Python face verification microservice.
     |
     */
     'service_url' => env('FACE_VERIFICATION_SERVICE_URL', 'http://127.0.0.1:5050'),
@@ -32,16 +32,6 @@ return [
     |
     */
     'similarity_threshold' => (float) env('FACE_SIMILARITY_THRESHOLD', 0.60),
-
-    /*
-    |--------------------------------------------------------------------------
-    | Minimum Liveness Score Threshold
-    |--------------------------------------------------------------------------
-    |
-    | Minimum anti-spoofing score to prevent photos/screen playback.
-    |
-    */
-    'liveness_threshold' => (float) env('FACE_LIVENESS_THRESHOLD', 0.50),
 
     /*
     |--------------------------------------------------------------------------

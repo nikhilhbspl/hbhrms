@@ -12,7 +12,6 @@ use App\Models\EmployeeShift;
 use App\Models\Location;
 use Carbon\Carbon;
 use Carbon\CarbonPeriod;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
@@ -27,40 +26,9 @@ class AttendanceService
     }
 
     /**
-     * Generate a dynamic randomized active liveness challenge for kiosk face verification.
-     * Prevents presentation attacks using mobile phones, static printouts, and replayed videos.
-     *
-     * @return array{challenge_id: string, challenge_type: string, title: string, instruction: string, icon: string, timeout_seconds: int}
-     */
-    public function generateLivenessChallenge(Employee $employee, string $punchType = 'check_in'): array
-    {
-        $challengeId = (string) Str::uuid();
-
-        // Eye blink is the sole active liveness challenge
-        $challenge = [
-            'challenge_id' => $challengeId,
-            'challenge_type' => 'blink',
-            'title' => 'Eye Blink Verification',
-            'instruction' => 'Face detected. Please blink your eyes.',
-            'icon' => '👁️',
-            'timeout_seconds' => 120,
-        ];
-
-        // Store challenge in cache for 120 seconds
-        Cache::put("kiosk_challenge:{$challengeId}", [
-            'employee_id' => $employee->id,
-            'challenge_type' => 'blink',
-            'punch_type' => $punchType,
-            'created_at' => now()->timestamp,
-        ], now()->addSeconds(120));
-
-        return $challenge;
-    }
-
-    /**
      * Record an employee punch (Check In or Check Out) from desktop kiosk.
      *
-     * @param  array{latitude?: float|null, longitude?: float|null, photo_base64?: string|null, frames?: array<string>|null, challenge_id?: string|null, ip_address?: string|null, user_agent?: string|null, device_fingerprint?: string|null}  $params
+     * @param  array{latitude?: float|null, longitude?: float|null, photo_base64?: string|null, frames?: array<string>|null, ip_address?: string|null, user_agent?: string|null, device_fingerprint?: string|null}  $params
      * @return array{success: bool, message: string, record?: AttendanceRecord, punch?: AttendancePunch}
      */
     public function recordKioskPunch(Employee $employee, string $punchType, array $params): array
@@ -68,15 +36,13 @@ class AttendanceService
         $now = Carbon::now();
         $latitude = isset($params['latitude']) ? (float) $params['latitude'] : null;
         $longitude = isset($params['longitude']) ? (float) $params['longitude'] : null;
-        $photoBase64 = $params['photo_base64'] ?? null;
-        $frames = $params['frames'] ?? null;
-        $challengeId = $params['challenge_id'] ?? null;
+        $photoBase64 = $params['photo_base64'] ?? ($params['frames'][0] ?? null);
         $ipAddress = $params['ip_address'] ?? null;
         $userAgent = $params['user_agent'] ?? null;
         $deviceFingerprint = $params['device_fingerprint'] ?? null;
 
-        // 1. Mandatory Biometric Face Verification Gate
-        if (empty($photoBase64) && empty($frames)) {
+        // 1. Mandatory Biometric Face Verification Gate (direct face detection & matching, no eye-blink/liveness check)
+        if (empty($photoBase64)) {
             return [
                 'success' => false,
                 'error_code' => 'missing_webcam_photo',
@@ -84,43 +50,12 @@ class AttendanceService
             ];
         }
 
-        // Multi-frame active challenge verification
-        if (! empty($frames) && is_array($frames) && count($frames) >= 2) {
-            $cached = $challengeId ? Cache::get("kiosk_challenge:{$challengeId}") : null;
-
-            if ($challengeId && ! $cached) {
-                return [
-                    'success' => false,
-                    'error_code' => 'challenge_expired',
-                    'message' => 'Liveness challenge expired or invalid. Please retry attendance check.',
-                ];
-            }
-
-            // Invalidate challenge token immediately to prevent replay attacks
-            if ($challengeId) {
-                Cache::forget("kiosk_challenge:{$challengeId}");
-            }
-
-            $challengeType = $cached['challenge_type'] ?? 'blink';
-            $faceResult = $this->faceVerificationService->verifyMultiFrameChallenge(
-                $employee,
-                $challengeType,
-                $frames,
-                $punchType,
-                $ipAddress
-            );
-
-            // Baseline frontal frame used as attendance punch selfie
-            $photoBase64 = $frames[0];
-        } else {
-            // Single-frame fallback verification
-            $faceResult = $this->faceVerificationService->verifyFace(
-                $employee,
-                $photoBase64,
-                $punchType,
-                $ipAddress
-            );
-        }
+        $faceResult = $this->faceVerificationService->verifyFace(
+            $employee,
+            $photoBase64,
+            $punchType,
+            $ipAddress
+        );
 
         if (! $faceResult['verified']) {
             $failureMessage = $faceResult['message'] ?? 'Biometric face verification failed.';

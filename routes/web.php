@@ -32,7 +32,6 @@ Route::prefix('attendance/kiosk')->name('attendance.kiosk')->group(function () {
     Route::get('/', [AttendanceKioskController::class, 'showKiosk']);
     Route::post('/authenticate', [AttendanceKioskController::class, 'authenticate'])->name('.authenticate');
     Route::post('/change-password', [AttendanceKioskController::class, 'changePassword'])->name('.change_password');
-    Route::post('/challenge/init', [AttendanceKioskController::class, 'initChallenge'])->name('.challenge.init');
     Route::post('/punch', [AttendanceKioskController::class, 'punch'])->name('.punch');
     Route::match(['get', 'post'], '/logout', [AttendanceKioskController::class, 'logout'])->name('.logout');
 });
