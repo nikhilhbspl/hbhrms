@@ -37,8 +37,11 @@ class RecruitmentCandidate extends Model
         'admin_reviewer_id',
         'candidate_code',
         'candidate_name',
+        'date_of_birth',
+        'gender',
         'email',
         'phone',
+        'address',
         'position_applied',
         'notes',
         'resume_path',
@@ -56,6 +59,8 @@ class RecruitmentCandidate extends Model
         'final_decided_at',
         'onboarding_candidate_id',
         'onboarding_initiated_at',
+        'updated_by',
+        'deleted_by',
     ];
 
     /**
@@ -66,6 +71,7 @@ class RecruitmentCandidate extends Model
     protected function casts(): array
     {
         return [
+            'date_of_birth' => 'date',
             'screened_at' => 'datetime',
             'final_decided_at' => 'datetime',
             'onboarding_initiated_at' => 'datetime',
@@ -118,6 +124,16 @@ class RecruitmentCandidate extends Model
         return $this->belongsTo(Candidate::class, 'onboarding_candidate_id');
     }
 
+    public function updater(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'updated_by');
+    }
+
+    public function deleter(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'deleted_by');
+    }
+
     public function interviews(): HasMany
     {
         return $this->hasMany(RecruitmentInterview::class)->orderBy('id');
@@ -150,6 +166,44 @@ class RecruitmentCandidate extends Model
     public function isEligibleForOnboarding(): bool
     {
         return $this->status === self::STATUS_SELECTED && $this->onboarding_candidate_id === null;
+    }
+
+    /**
+     * Determine whether this recruitment candidate is protected from deletion due to stage or linked onboarding records.
+     */
+    public function deletionRestrictionReason(): ?string
+    {
+        if ($this->status === self::STATUS_SELECTED) {
+            return 'Candidates marked as Selected by Admin cannot be deleted.';
+        }
+
+        if ($this->onboarding_candidate_id !== null) {
+            return 'Candidates linked to an Employee Onboarding or Employee Conversion record cannot be deleted.';
+        }
+
+        return null;
+    }
+
+    public function canBeDeleted(): bool
+    {
+        return $this->deletionRestrictionReason() === null;
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public static function statusOptions(): array
+    {
+        return [
+            self::STATUS_UPLOADED => 'Pending Dept Screening',
+            self::STATUS_SHORTLISTED_DEPT => 'Shortlisted for Dept Interview',
+            self::STATUS_FORWARDED_ADMIN => 'Forwarded to Admin Round',
+            self::STATUS_ADMIN_SCHEDULED => 'Admin Interview Scheduled',
+            self::STATUS_SELECTED => 'Selected (Ready for Onboarding)',
+            self::STATUS_REJECTED_SCREENING => 'Rejected (Screening)',
+            self::STATUS_REJECTED_DEPT => 'Rejected (Dept Interview)',
+            self::STATUS_REJECTED_FINAL => 'Rejected (Final Round)',
+        ];
     }
 
     public function getStatusLabelAttribute(): string

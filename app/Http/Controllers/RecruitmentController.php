@@ -9,6 +9,7 @@ use App\Models\Department;
 use App\Models\Designation;
 use App\Models\OnboardingRecord;
 use App\Models\OnboardingToken;
+use App\Models\RecruitmentActivityLog;
 use App\Models\RecruitmentCandidate;
 use App\Models\RecruitmentInterview;
 use App\Models\Role;
@@ -17,6 +18,7 @@ use App\Services\RecruitmentNotificationService;
 use App\Support\CompanyContext;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -55,7 +57,12 @@ class RecruitmentController extends Controller
         $isFullAccess = $currentUser->isSuperAdmin()
             || $currentUser->isTenantAdmin()
             || $currentUser->can('recruitment.upload')
-            || $currentUser->can('recruitment.admin_review');
+            || $currentUser->can('recruitment.admin_review')
+            || $currentUser->can('recruitment.candidate.edit')
+            || $currentUser->can('recruitment.candidate.delete');
+
+        $canViewArchived = $currentUser->can('viewArchived', RecruitmentCandidate::class);
+        $showArchived = $canViewArchived && $request->boolean('archived');
 
         $userDeptId = $this->resolveUserDepartmentId($currentUser);
 
@@ -89,12 +96,15 @@ class RecruitmentController extends Controller
             ])->count(),
         ];
 
+        $archivedCount = $canViewArchived ? (clone $baseQuery)->onlyTrashed()->count() : 0;
+
         $statusFilter = trim((string) $request->query('status', ''));
         $departmentFilter = $request->filled('department_id') ? (int) $request->query('department_id') : null;
         $search = trim((string) $request->query('search', ''));
 
         $listQuery = (clone $baseQuery)
-            ->with(['company', 'department', 'uploader', 'departmentReviewer', 'interviews', 'onboardingCandidate'])
+            ->when($showArchived, fn (Builder $q) => $q->onlyTrashed())
+            ->with(['company', 'department', 'uploader', 'departmentReviewer', 'deleter', 'interviews', 'onboardingCandidate'])
             ->when($statusFilter !== '' && $statusFilter !== 'all', fn (Builder $q) => $q->where('status', $statusFilter))
             ->when($departmentFilter !== null, fn (Builder $q) => $q->where('department_id', $departmentFilter))
             ->when($search !== '', function (Builder $q) use ($search): void {
@@ -127,6 +137,9 @@ class RecruitmentController extends Controller
             'companies' => $companies,
             'departments' => $departments,
             'isFullAccess' => $isFullAccess,
+            'canViewArchived' => $canViewArchived,
+            'showArchived' => $showArchived,
+            'archivedCount' => $archivedCount,
             'filters' => [
                 'company_id' => $requestedCompanyId,
                 'department_id' => $departmentFilter,
@@ -231,8 +244,11 @@ class RecruitmentController extends Controller
                 },
             ],
             'candidate_name' => ['required', 'string', 'max:150'],
+            'date_of_birth' => ['nullable', 'date', 'before:today'],
+            'gender' => ['nullable', 'string', 'max:30'],
             'email' => ['required', 'email', 'max:150'],
             'phone' => ['required', 'string', 'max:30'],
+            'address' => ['nullable', 'string', 'max:1000'],
             'position_applied' => ['required', 'string', 'max:150'],
             'notes' => ['nullable', 'string', 'max:2000'],
             'resume' => ['required', 'file', 'mimes:pdf,doc,docx', 'max:5120'],
@@ -273,8 +289,11 @@ class RecruitmentController extends Controller
                 'department_reviewer_id' => $reviewerId,
                 'candidate_code' => RecruitmentCandidate::generateUniqueCode($company->id),
                 'candidate_name' => trim($validated['candidate_name']),
+                'date_of_birth' => $validated['date_of_birth'] ?? null,
+                'gender' => ! empty($validated['gender']) ? trim((string) $validated['gender']) : null,
                 'email' => trim($validated['email']),
                 'phone' => trim($validated['phone']),
+                'address' => ! empty($validated['address']) ? trim((string) $validated['address']) : null,
                 'position_applied' => trim($validated['position_applied']),
                 'notes' => $validated['notes'] ?? null,
                 'resume_path' => $storedPath,
@@ -304,6 +323,8 @@ class RecruitmentController extends Controller
             'company',
             'department.recruitmentRepresentative',
             'uploader',
+            'updater',
+            'deleter',
             'departmentReviewer',
             'adminReviewer',
             'screener',
@@ -318,6 +339,360 @@ class RecruitmentController extends Controller
             'deptInterview' => $recruitmentCandidate->departmentInterview(),
             'adminInterview' => $recruitmentCandidate->adminInterview(),
         ]);
+    }
+
+    /**
+     * Show the Edit Candidate form with full pre-populated details and interview history.
+     */
+    public function edit(RecruitmentCandidate $recruitmentCandidate): View
+    {
+        $this->authorize('update', $recruitmentCandidate);
+
+        $recruitmentCandidate->load([
+            'company',
+            'department.recruitmentRepresentative',
+            'uploader',
+            'updater',
+            'departmentReviewer',
+            'adminReviewer',
+            'onboardingCandidate',
+            'interviews.interviewer',
+        ]);
+
+        $currentUser = Auth::user();
+        $context = app(CompanyContext::class);
+
+        $allowedCompanyIds = $currentUser->isSuperAdmin()
+            ? Company::where('is_active', true)->pluck('id')->all()
+            : $context->filterCompanyIds();
+
+        if (! in_array((int) $recruitmentCandidate->company_id, $allowedCompanyIds, true)) {
+            abort(403, 'This candidate does not belong to your active company context.');
+        }
+
+        // Preserve tenant isolation; when in single-company mode, lock company choices to active company.
+        $companyIdsForForm = $currentUser->isSuperAdmin()
+            ? Company::where('tenant_id', $recruitmentCandidate->tenant_id ?: $recruitmentCandidate->company?->tenant_id)
+                ->where('is_active', true)
+                ->pluck('id')
+                ->all()
+            : $allowedCompanyIds;
+
+        $companies = Company::whereIn('id', $companyIdsForForm !== [] ? $companyIdsForForm : [(int) $recruitmentCandidate->company_id])
+            ->where('is_active', true)
+            ->orderByDesc('is_default')
+            ->orderBy('name')
+            ->get();
+
+        $departments = Department::query()
+            ->with('recruitmentRepresentative:id,name,email')
+            ->whereIn('company_id', $companies->pluck('id')->all())
+            ->where('is_active', true)
+            ->orderBy('name')
+            ->get();
+
+        $reviewers = User::withoutGlobalScopes()
+            ->excludeSuperAdmins()
+            ->where('is_active', true)
+            ->when(
+                $recruitmentCandidate->tenant_id ?: $recruitmentCandidate->company?->tenant_id,
+                fn (Builder $q, $tenantId) => $q->where('tenant_id', $tenantId)
+            )
+            ->orderBy('name')
+            ->get(['id', 'name', 'email', 'company_id', 'department_id']);
+
+        return view('recruitment.edit', [
+            'candidate' => $recruitmentCandidate,
+            'companies' => $companies,
+            'departments' => $departments,
+            'reviewers' => $reviewers,
+            'statusOptions' => RecruitmentCandidate::statusOptions(),
+            'deptInterview' => $recruitmentCandidate->departmentInterview(),
+            'adminInterview' => $recruitmentCandidate->adminInterview(),
+        ]);
+    }
+
+    /**
+     * Update an existing recruitment candidate record, optional resume replacement, and interview details.
+     */
+    public function update(Request $request, RecruitmentCandidate $recruitmentCandidate): RedirectResponse
+    {
+        $this->authorize('update', $recruitmentCandidate);
+
+        $currentUser = Auth::user();
+        $context = app(CompanyContext::class);
+
+        $allowedCompanyIds = $currentUser->isSuperAdmin()
+            ? Company::where('is_active', true)->pluck('id')->all()
+            : $context->filterCompanyIds();
+
+        $requestedCompanyId = $request->filled('company_id')
+            ? (int) $request->input('company_id')
+            : (int) $recruitmentCandidate->company_id;
+
+        if (! in_array($requestedCompanyId, $allowedCompanyIds, true)) {
+            abort(403, 'Unauthorized company selected for this recruitment record.');
+        }
+
+        $targetCompany = Company::where('id', $requestedCompanyId)->where('is_active', true)->firstOrFail();
+
+        $candidateTenantId = (int) ($recruitmentCandidate->tenant_id ?: $recruitmentCandidate->company?->tenant_id);
+        if (! $currentUser->isSuperAdmin() && $candidateTenantId > 0 && (int) $targetCompany->tenant_id !== $candidateTenantId) {
+            abort(403, 'Cross-tenant company reassignment is strictly prohibited.');
+        }
+
+        $validated = $request->validate([
+            'company_id' => ['required', 'integer'],
+            'department_id' => [
+                'required',
+                Rule::exists('departments', 'id')->where(fn ($q) => $q->where('company_id', $targetCompany->id)),
+            ],
+            'department_reviewer_id' => [
+                'nullable',
+                Rule::exists('users', 'id')->where(function ($q) use ($targetCompany): void {
+                    $q->where('is_active', true)
+                        ->where(fn ($r) => $r->whereNull('role')->orWhere('role', '!=', 'super_admin'));
+
+                    if ($targetCompany->tenant_id) {
+                        $q->where('tenant_id', $targetCompany->tenant_id);
+                    } else {
+                        $q->where('company_id', $targetCompany->id);
+                    }
+                }),
+                function (string $attribute, mixed $value, \Closure $fail): void {
+                    $reviewer = User::withoutGlobalScopes()->find($value);
+                    if ($reviewer && $reviewer->isSuperAdminAccount()) {
+                        $fail('Super Admin cannot be assigned as a department recruitment representative.');
+                    }
+                },
+            ],
+            'candidate_name' => ['required', 'string', 'max:150'],
+            'date_of_birth' => ['nullable', 'date', 'before:today'],
+            'gender' => ['nullable', 'string', 'max:30'],
+            'email' => ['required', 'email', 'max:150'],
+            'phone' => ['required', 'string', 'max:30'],
+            'address' => ['nullable', 'string', 'max:1000'],
+            'position_applied' => ['required', 'string', 'max:150'],
+            'notes' => ['nullable', 'string', 'max:2000'],
+            'resume' => ['nullable', 'file', 'mimes:pdf,doc,docx', 'max:5120'],
+            'status' => ['required', Rule::in(array_keys(RecruitmentCandidate::statusOptions()))],
+            'screening_decision' => ['nullable', Rule::in(['shortlisted', 'rejected'])],
+            'screening_remarks' => ['nullable', 'string', 'max:2000'],
+            'final_decision' => ['nullable', Rule::in(['selected', 'rejected'])],
+            'final_remarks' => ['nullable', 'string', 'max:2000'],
+
+            // Department Interview Fields
+            'dept_proposed_date' => ['nullable', 'date'],
+            'dept_slot_1' => ['nullable', 'string', 'max:60'],
+            'dept_slot_2' => ['nullable', 'string', 'max:60'],
+            'dept_slot_3' => ['nullable', 'string', 'max:60'],
+            'dept_selected_slot' => ['nullable', 'string', 'max:80'],
+            'dept_technical_rating' => ['nullable', 'integer', 'between:1,5'],
+            'dept_communication_rating' => ['nullable', 'integer', 'between:1,5'],
+            'dept_problem_solving_rating' => ['nullable', 'integer', 'between:1,5'],
+            'dept_culture_fit_rating' => ['nullable', 'integer', 'between:1,5'],
+            'dept_overall_rating' => ['nullable', 'integer', 'between:1,5'],
+            'dept_strengths' => ['nullable', 'string', 'max:2000'],
+            'dept_concerns' => ['nullable', 'string', 'max:2000'],
+            'dept_feedback_summary' => ['nullable', 'string', 'max:3000'],
+
+            // Admin Interview Fields
+            'admin_proposed_date' => ['nullable', 'date'],
+            'admin_slot_1' => ['nullable', 'string', 'max:60'],
+            'admin_slot_2' => ['nullable', 'string', 'max:60'],
+            'admin_slot_3' => ['nullable', 'string', 'max:60'],
+            'admin_selected_slot' => ['nullable', 'string', 'max:80'],
+            'admin_technical_rating' => ['nullable', 'integer', 'between:1,5'],
+            'admin_communication_rating' => ['nullable', 'integer', 'between:1,5'],
+            'admin_problem_solving_rating' => ['nullable', 'integer', 'between:1,5'],
+            'admin_culture_fit_rating' => ['nullable', 'integer', 'between:1,5'],
+            'admin_overall_rating' => ['nullable', 'integer', 'between:1,5'],
+            'admin_strengths' => ['nullable', 'string', 'max:2000'],
+            'admin_concerns' => ['nullable', 'string', 'max:2000'],
+            'admin_feedback_summary' => ['nullable', 'string', 'max:3000'],
+        ]);
+
+        $newResumeData = [];
+        if ($request->hasFile('resume')) {
+            $resumeFile = $request->file('resume');
+            $ext = strtolower($resumeFile->getClientOriginalExtension() ?: 'pdf');
+            $safeFilename = 'resume_'.time().'_'.Str::random(10).'.'.$ext;
+            $storedPath = $resumeFile->storeAs("recruitment_resumes/{$targetCompany->id}", $safeFilename, 'local');
+
+            $newResumeData = [
+                'resume_path' => $storedPath,
+                'resume_original_name' => $resumeFile->getClientOriginalName(),
+                'resume_mime_type' => $resumeFile->getClientMimeType() ?: 'application/pdf',
+                'resume_size_bytes' => (int) ($resumeFile->getSize() ?: 0),
+            ];
+        }
+
+        $department = Department::where('company_id', $targetCompany->id)->findOrFail($validated['department_id']);
+        $reviewerId = ! empty($validated['department_reviewer_id'])
+            ? (int) $validated['department_reviewer_id']
+            : ($department->recruitment_representative_id ? (int) $department->recruitment_representative_id : null);
+
+        DB::transaction(function () use ($recruitmentCandidate, $targetCompany, $department, $reviewerId, $validated, $newResumeData, $currentUser): void {
+            $originalCompanyId = (int) $recruitmentCandidate->company_id;
+            $targetCompanyId = (int) $targetCompany->id;
+
+            $updatePayload = [
+                'department_id' => $department->id,
+                'department_reviewer_id' => $reviewerId,
+                'candidate_name' => trim($validated['candidate_name']),
+                'date_of_birth' => $validated['date_of_birth'] ?? null,
+                'gender' => ! empty($validated['gender']) ? trim((string) $validated['gender']) : null,
+                'email' => trim($validated['email']),
+                'phone' => trim($validated['phone']),
+                'address' => ! empty($validated['address']) ? trim((string) $validated['address']) : null,
+                'position_applied' => trim($validated['position_applied']),
+                'notes' => $validated['notes'] ?? null,
+                'status' => $validated['status'],
+                'screening_decision' => $validated['screening_decision'] ?? $recruitmentCandidate->screening_decision,
+                'screening_remarks' => $validated['screening_remarks'] ?? $recruitmentCandidate->screening_remarks,
+                'final_decision' => $validated['final_decision'] ?? $recruitmentCandidate->final_decision,
+                'final_remarks' => $validated['final_remarks'] ?? $recruitmentCandidate->final_remarks,
+                'updated_by' => $currentUser->id,
+                ...$newResumeData,
+            ];
+
+            $recruitmentCandidate->update($updatePayload);
+
+            // Synchronize company reassignment strictly within the same tenant if authorized under All Companies/Super Admin.
+            if ($targetCompanyId !== $originalCompanyId) {
+                DB::table('recruitment_candidates')
+                    ->where('id', $recruitmentCandidate->id)
+                    ->update([
+                        'company_id' => $targetCompanyId,
+                        'tenant_id' => $targetCompany->tenant_id,
+                    ]);
+                DB::table('recruitment_interviews')
+                    ->where('recruitment_candidate_id', $recruitmentCandidate->id)
+                    ->update([
+                        'company_id' => $targetCompanyId,
+                        'tenant_id' => $targetCompany->tenant_id,
+                    ]);
+                DB::table('recruitment_activity_logs')
+                    ->where('recruitment_candidate_id', $recruitmentCandidate->id)
+                    ->update([
+                        'company_id' => $targetCompanyId,
+                        'tenant_id' => $targetCompany->tenant_id,
+                    ]);
+                $recruitmentCandidate->refresh();
+            }
+
+            $this->upsertInterviewFromEdit($recruitmentCandidate, RecruitmentInterview::ROUND_DEPARTMENT, 'dept_', $validated, $currentUser);
+            $this->upsertInterviewFromEdit($recruitmentCandidate, RecruitmentInterview::ROUND_ADMIN, 'admin_', $validated, $currentUser);
+
+            RecruitmentActivityLog::create([
+                'company_id' => $recruitmentCandidate->company_id,
+                'recruitment_candidate_id' => $recruitmentCandidate->id,
+                'actor_id' => $currentUser->id,
+                'stage' => $recruitmentCandidate->status,
+                'action' => 'Candidate Record Updated',
+                'remarks' => "Updated by {$currentUser->name} (Status: {$recruitmentCandidate->status_label}).",
+                'metadata' => [
+                    'updated_by' => $currentUser->id,
+                    'resume_replaced' => $newResumeData !== [],
+                ],
+            ]);
+        });
+
+        return redirect()->route('recruitment.show', $recruitmentCandidate)
+            ->with('success', "Candidate {$recruitmentCandidate->candidate_name} ({$recruitmentCandidate->candidate_code}) updated successfully.");
+    }
+
+    /**
+     * Soft-delete an eligible recruitment candidate while preserving history and enforcing stage/onboarding locks.
+     */
+    public function destroy(Request $request, RecruitmentCandidate $recruitmentCandidate): RedirectResponse|JsonResponse
+    {
+        $currentUser = Auth::user();
+
+        if (! $currentUser->isSuperAdmin() && ! $currentUser->can('recruitment.candidate.delete')) {
+            abort(403, 'You do not have permission to delete recruitment candidates.');
+        }
+
+        if (! $this->canAccessCandidateContext($currentUser, $recruitmentCandidate)) {
+            abort(403, 'You are not authorized to delete candidates outside your tenant or active company.');
+        }
+
+        $restriction = $recruitmentCandidate->deletionRestrictionReason();
+        if ($restriction !== null) {
+            if ($request->wantsJson() || $request->ajax()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => $restriction,
+                ], 422);
+            }
+
+            return redirect()->back()->with('error', $restriction);
+        }
+
+        $candidateName = $recruitmentCandidate->candidate_name;
+        $candidateCode = $recruitmentCandidate->candidate_code;
+
+        DB::transaction(function () use ($recruitmentCandidate, $currentUser, $candidateName, $candidateCode): void {
+            $recruitmentCandidate->update([
+                'deleted_by' => $currentUser->id,
+                'updated_by' => $currentUser->id,
+            ]);
+
+            RecruitmentActivityLog::create([
+                'company_id' => $recruitmentCandidate->company_id,
+                'recruitment_candidate_id' => $recruitmentCandidate->id,
+                'actor_id' => $currentUser->id,
+                'stage' => $recruitmentCandidate->status,
+                'action' => 'Candidate Record Archived (Soft Deleted)',
+                'remarks' => "Candidate {$candidateName} ({$candidateCode}) deleted by {$currentUser->name}. Historical interview records and files preserved.",
+                'metadata' => [
+                    'deleted_by' => $currentUser->id,
+                ],
+            ]);
+
+            $recruitmentCandidate->delete();
+        });
+
+        if ($request->wantsJson() || $request->ajax()) {
+            return response()->json([
+                'success' => true,
+                'message' => "Candidate {$candidateName} ({$candidateCode}) deleted successfully.",
+            ]);
+        }
+
+        return redirect()->route('recruitment.index')
+            ->with('success', "Candidate {$candidateName} ({$candidateCode}) removed from active recruitment pipeline.");
+    }
+
+    /**
+     * Restore a soft-deleted recruitment candidate for authorized administrators.
+     */
+    public function restore(int $id): RedirectResponse
+    {
+        $candidate = RecruitmentCandidate::onlyTrashed()->findOrFail($id);
+        $this->authorize('restore', $candidate);
+
+        $currentUser = Auth::user();
+
+        DB::transaction(function () use ($candidate, $currentUser): void {
+            $candidate->restore();
+            $candidate->update([
+                'deleted_by' => null,
+                'updated_by' => $currentUser->id,
+            ]);
+
+            RecruitmentActivityLog::create([
+                'company_id' => $candidate->company_id,
+                'recruitment_candidate_id' => $candidate->id,
+                'actor_id' => $currentUser->id,
+                'stage' => $candidate->status,
+                'action' => 'Candidate Record Restored',
+                'remarks' => "Candidate {$candidate->candidate_name} ({$candidate->candidate_code}) restored from archive by {$currentUser->name}.",
+            ]);
+        });
+
+        return redirect()->route('recruitment.index')
+            ->with('success', "Candidate {$candidate->candidate_name} ({$candidate->candidate_code}) restored to active recruitment pipeline.");
     }
 
     /**
@@ -813,5 +1188,94 @@ class RecruitmentController extends Controller
         $employee = $user->resolvedEmployee();
 
         return $employee?->department_id ? (int) $employee->department_id : null;
+    }
+
+    private function canAccessCandidateContext(User $user, RecruitmentCandidate $candidate): bool
+    {
+        if ($user->isSuperAdmin()) {
+            return true;
+        }
+
+        $actorTenantId = (int) ($user->tenant_id ?: $user->company?->tenant_id);
+        $candidateTenantId = (int) ($candidate->tenant_id ?: $candidate->company?->tenant_id);
+
+        if ($actorTenantId <= 0 || $candidateTenantId <= 0 || $actorTenantId !== $candidateTenantId) {
+            return false;
+        }
+
+        return $user->canAccessCompanyInContext((int) $candidate->company_id);
+    }
+
+    /**
+     * Update or create interview round details cleanly during candidate editing without losing historical links.
+     *
+     * @param  array<string, mixed>  $validated
+     */
+    private function upsertInterviewFromEdit(
+        RecruitmentCandidate $candidate,
+        string $roundType,
+        string $prefix,
+        array $validated,
+        User $actor
+    ): void {
+        $slots = $this->normalizeTimeSlots([
+            $validated[$prefix.'slot_1'] ?? null,
+            $validated[$prefix.'slot_2'] ?? null,
+            $validated[$prefix.'slot_3'] ?? null,
+        ]);
+
+        $hasData = ! empty($validated[$prefix.'proposed_date'])
+            || $slots !== []
+            || ! empty($validated[$prefix.'selected_slot'])
+            || ! empty($validated[$prefix.'technical_rating'])
+            || ! empty($validated[$prefix.'communication_rating'])
+            || ! empty($validated[$prefix.'problem_solving_rating'])
+            || ! empty($validated[$prefix.'culture_fit_rating'])
+            || ! empty($validated[$prefix.'overall_rating'])
+            || ! empty($validated[$prefix.'strengths'])
+            || ! empty($validated[$prefix.'concerns'])
+            || ! empty($validated[$prefix.'feedback_summary']);
+
+        $existing = $roundType === RecruitmentInterview::ROUND_DEPARTMENT
+            ? $candidate->departmentInterview()
+            : $candidate->adminInterview();
+
+        if (! $existing && ! $hasData) {
+            return;
+        }
+
+        $payload = [
+            'proposed_date' => $validated[$prefix.'proposed_date'] ?? $existing?->proposed_date,
+            'time_slots' => $slots !== [] ? $slots : ($existing?->time_slots ?? []),
+            'selected_slot' => ! empty($validated[$prefix.'selected_slot'])
+                ? trim((string) $validated[$prefix.'selected_slot'])
+                : $existing?->selected_slot,
+            'technical_rating' => $validated[$prefix.'technical_rating'] ?? $existing?->technical_rating,
+            'communication_rating' => $validated[$prefix.'communication_rating'] ?? $existing?->communication_rating,
+            'problem_solving_rating' => $validated[$prefix.'problem_solving_rating'] ?? $existing?->problem_solving_rating,
+            'culture_fit_rating' => $validated[$prefix.'culture_fit_rating'] ?? $existing?->culture_fit_rating,
+            'overall_rating' => $validated[$prefix.'overall_rating'] ?? $existing?->overall_rating,
+            'strengths' => array_key_exists($prefix.'strengths', $validated) ? $validated[$prefix.'strengths'] : $existing?->strengths,
+            'concerns' => array_key_exists($prefix.'concerns', $validated) ? $validated[$prefix.'concerns'] : $existing?->concerns,
+            'feedback_summary' => array_key_exists($prefix.'feedback_summary', $validated) && $validated[$prefix.'feedback_summary'] !== null
+                ? trim((string) $validated[$prefix.'feedback_summary'])
+                : $existing?->feedback_summary,
+        ];
+
+        if (! empty($payload['feedback_summary']) && ! $existing?->submitted_at) {
+            $payload['submitted_at'] = Carbon::now();
+        }
+
+        if ($existing) {
+            $existing->update($payload);
+        } else {
+            RecruitmentInterview::create(array_merge($payload, [
+                'company_id' => $candidate->company_id,
+                'recruitment_candidate_id' => $candidate->id,
+                'round_type' => $roundType,
+                'interviewer_id' => $actor->id,
+                'decision' => 'pending',
+            ]));
+        }
     }
 }

@@ -49,12 +49,14 @@ class PermissionCatalog
             ],
             'recruitment' => [
                 'label' => 'Pre-Onboarding Recruitment',
-                'description' => 'Upload candidate resumes, run department screening & interviews, and manage Admin selection',
+                'description' => 'Upload candidate resumes, run department screening & interviews, manage Admin selection, and maintain records',
                 'permissions' => [
                     'recruitment.view' => 'View Recruitment & Assigned Resumes',
                     'recruitment.upload' => 'Upload Resumes & Coordinate',
                     'recruitment.screen' => 'Department Screening & Interview Feedback',
                     'recruitment.admin_review' => 'Admin Interview Round & Final Selection',
+                    'recruitment.candidate.edit' => 'Edit Candidate Records',
+                    'recruitment.candidate.delete' => 'Delete Candidate Records',
                 ],
             ],
             'employees' => [

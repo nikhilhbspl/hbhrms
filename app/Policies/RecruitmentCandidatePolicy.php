@@ -13,7 +13,12 @@ class RecruitmentCandidatePolicy
      */
     public function viewAny(User $user): bool
     {
-        if ($user->isSuperAdmin() || $user->isTenantAdmin() || $user->can('recruitment.upload') || $user->can('recruitment.admin_review')) {
+        if ($user->isSuperAdmin()
+            || $user->isTenantAdmin()
+            || $user->can('recruitment.upload')
+            || $user->can('recruitment.admin_review')
+            || $user->can('recruitment.candidate.edit')
+            || $user->can('recruitment.candidate.delete')) {
             return true;
         }
 
@@ -41,8 +46,18 @@ class RecruitmentCandidatePolicy
             return false;
         }
 
-        if ($user->isSuperAdmin() || $user->isTenantAdmin() || $user->can('recruitment.upload') || $user->can('recruitment.admin_review')) {
-            return $user->isSuperAdmin() || $user->can('recruitment.view') || $user->can('recruitment.upload') || $user->can('recruitment.admin_review');
+        if ($user->isSuperAdmin()
+            || $user->isTenantAdmin()
+            || $user->can('recruitment.upload')
+            || $user->can('recruitment.admin_review')
+            || $user->can('recruitment.candidate.edit')
+            || $user->can('recruitment.candidate.delete')) {
+            return $user->isSuperAdmin()
+                || $user->can('recruitment.view')
+                || $user->can('recruitment.upload')
+                || $user->can('recruitment.admin_review')
+                || $user->can('recruitment.candidate.edit')
+                || $user->can('recruitment.candidate.delete');
         }
 
         if (! $user->can('recruitment.view')) {
@@ -109,9 +124,54 @@ class RecruitmentCandidatePolicy
     }
 
     /**
+     * Determine whether the user can edit an existing recruitment candidate record.
+     */
+    public function update(User $user, RecruitmentCandidate $candidate): bool
+    {
+        if (! $this->canAccessTenantCompany($user, $candidate, strictContext: true)) {
+            return false;
+        }
+
+        return $user->isSuperAdmin() || $user->can('recruitment.candidate.edit');
+    }
+
+    /**
+     * Determine whether the user can soft-delete an eligible recruitment candidate record.
+     */
+    public function delete(User $user, RecruitmentCandidate $candidate): bool
+    {
+        if (! $this->canAccessTenantCompany($user, $candidate, strictContext: true)) {
+            return false;
+        }
+
+        if (! ($user->isSuperAdmin() || $user->can('recruitment.candidate.delete'))) {
+            return false;
+        }
+
+        return $candidate->canBeDeleted();
+    }
+
+    /**
+     * Determine whether the user can view or restore archived (soft-deleted) recruitment records.
+     */
+    public function viewArchived(User $user): bool
+    {
+        return $user->isSuperAdmin() || $user->can('recruitment.candidate.delete');
+    }
+
+    public function restore(User $user, RecruitmentCandidate $candidate): bool
+    {
+        if (! $this->canAccessTenantCompany($user, $candidate, strictContext: true)) {
+            return false;
+        }
+
+        return $user->isSuperAdmin() || $user->can('recruitment.candidate.delete');
+    }
+
+    /**
      * Enforce strict tenant and company context boundaries.
      */
-    private function canAccessTenantCompany(User $user, RecruitmentCandidate $candidate): bool
+    private function canAccessTenantCompany(User $user, RecruitmentCandidate $candidate, bool $strictContext = false): bool
     {
         if ($user->isSuperAdmin()) {
             return true;
@@ -124,6 +184,10 @@ class RecruitmentCandidatePolicy
             if ($actorTenantId <= 0 || $candidateTenantId <= 0 || $actorTenantId !== $candidateTenantId) {
                 return false;
             }
+        }
+
+        if ($strictContext) {
+            return $user->canAccessCompanyInContext((int) $candidate->company_id);
         }
 
         if ($user->isTenantAdmin() || $user->isHrManager() || $user->canAccessAllTenantCompanies()) {

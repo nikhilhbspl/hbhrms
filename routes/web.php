@@ -58,6 +58,10 @@ Route::middleware(['auth'])->group(function () {
         Route::get('/create', [RecruitmentController::class, 'create'])->name('create');
         Route::post('/', [RecruitmentController::class, 'store'])->name('store');
         Route::get('/{recruitmentCandidate}', [RecruitmentController::class, 'show'])->whereNumber('recruitmentCandidate')->name('show');
+        Route::get('/{recruitmentCandidate}/edit', [RecruitmentController::class, 'edit'])->whereNumber('recruitmentCandidate')->name('edit');
+        Route::put('/{recruitmentCandidate}', [RecruitmentController::class, 'update'])->whereNumber('recruitmentCandidate')->name('update');
+        Route::delete('/{recruitmentCandidate}', [RecruitmentController::class, 'destroy'])->whereNumber('recruitmentCandidate')->name('destroy');
+        Route::post('/{id}/restore', [RecruitmentController::class, 'restore'])->whereNumber('id')->name('restore');
         Route::get('/{recruitmentCandidate}/resume', [RecruitmentController::class, 'downloadResume'])->whereNumber('recruitmentCandidate')->name('resume');
         Route::post('/{recruitmentCandidate}/screen', [RecruitmentController::class, 'screen'])->whereNumber('recruitmentCandidate')->name('screen');
         Route::post('/{recruitmentCandidate}/department-feedback', [RecruitmentController::class, 'submitDepartmentInterviewFeedback'])->whereNumber('recruitmentCandidate')->name('dept_feedback');

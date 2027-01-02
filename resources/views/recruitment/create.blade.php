@@ -156,6 +156,43 @@
                            class="w-full px-3.5 py-2.5 text-xs rounded-xl bg-slate-50 border border-slate-200 text-slate-800 font-medium focus:outline-none focus:ring-2 focus:ring-blue-500">
                 </div>
 
+                <div>
+                    <label for="date_of_birth" class="block text-xs font-bold text-slate-700 mb-1.5">
+                        Date of Birth <span class="text-slate-400 font-normal">(Optional)</span>
+                    </label>
+                    <input id="date_of_birth"
+                           type="date"
+                           name="date_of_birth"
+                           value="{{ old('date_of_birth') }}"
+                           class="w-full px-3.5 py-2.5 text-xs rounded-xl bg-slate-50 border border-slate-200 text-slate-800 font-medium focus:outline-none focus:ring-2 focus:ring-blue-500">
+                </div>
+
+                <div>
+                    <label for="gender" class="block text-xs font-bold text-slate-700 mb-1.5">
+                        Gender <span class="text-slate-400 font-normal">(Optional)</span>
+                    </label>
+                    <select id="gender"
+                            name="gender"
+                            class="w-full px-3.5 py-2.5 text-xs rounded-xl bg-slate-50 border border-slate-200 text-slate-800 font-medium focus:outline-none focus:ring-2 focus:ring-blue-500">
+                        <option value="">-- Select Gender --</option>
+                        @foreach (['Male', 'Female', 'Other', 'Prefer not to say'] as $genderOpt)
+                            <option value="{{ $genderOpt }}" @selected(old('gender') === $genderOpt)>{{ $genderOpt }}</option>
+                        @endforeach
+                    </select>
+                </div>
+
+                <div class="sm:col-span-2">
+                    <label for="address" class="block text-xs font-bold text-slate-700 mb-1.5">
+                        Address <span class="text-slate-400 font-normal">(Optional)</span>
+                    </label>
+                    <input id="address"
+                           type="text"
+                           name="address"
+                           value="{{ old('address') }}"
+                           placeholder="City, State / Residential Address"
+                           class="w-full px-3.5 py-2.5 text-xs rounded-xl bg-slate-50 border border-slate-200 text-slate-800 font-medium focus:outline-none focus:ring-2 focus:ring-blue-500">
+                </div>
+
                 <div class="sm:col-span-2">
                     <label for="resume" class="block text-xs font-bold text-slate-700 mb-1.5">
                         Upload Resume (PDF, DOC, DOCX — Max 5 MB) <span class="text-rose-500">*</span>

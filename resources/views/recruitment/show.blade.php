@@ -109,6 +109,37 @@
         </div>
 
         <div class="flex flex-wrap items-center gap-3">
+            @can('update', $candidate)
+                <a href="{{ route('recruitment.edit', $candidate) }}"
+                   title="Edit Candidate"
+                   class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-sm font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 shadow-xs transition-colors">
+                    <svg class="w-4 h-4 text-blue-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+                    </svg>
+                    Edit
+                </a>
+            @endcan
+
+            @can('delete', $candidate)
+                <form method="POST"
+                      action="{{ route('recruitment.destroy', $candidate) }}"
+                      class="inline"
+                      x-data="{ deleting: false }"
+                      @submit="if (!confirm('Are you sure you want to delete candidate {{ addslashes($candidate->candidate_name) }} ({{ $candidate->candidate_code }})? Interview history and audit records will remain archived.')) { $event.preventDefault(); return false; } deleting = true;">
+                    @csrf
+                    @method('DELETE')
+                    <button type="submit"
+                            :disabled="deleting"
+                            title="Delete Candidate"
+                            class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-sm font-semibold text-rose-700 bg-rose-50 border border-rose-200 hover:bg-rose-600 hover:text-white shadow-xs transition-colors cursor-pointer disabled:opacity-50">
+                        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                        </svg>
+                        Delete
+                    </button>
+                </form>
+            @endcan
+
             @if ($candidate->resume_path)
                 <a href="{{ route('recruitment.resume', $candidate) }}" target="_blank"
                    class="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 shadow-xs transition-colors">
@@ -693,6 +724,24 @@
                         <dt class="text-slate-500">Phone</dt>
                         <dd class="font-medium text-slate-900">{{ $candidate->phone ?: 'N/A' }}</dd>
                     </div>
+                    @if ($candidate->date_of_birth)
+                        <div class="flex justify-between gap-2">
+                            <dt class="text-slate-500">Date of Birth</dt>
+                            <dd class="font-medium text-slate-900">{{ $candidate->date_of_birth->format('d M Y') }}</dd>
+                        </div>
+                    @endif
+                    @if ($candidate->gender)
+                        <div class="flex justify-between gap-2">
+                            <dt class="text-slate-500">Gender</dt>
+                            <dd class="font-medium text-slate-900">{{ $candidate->gender }}</dd>
+                        </div>
+                    @endif
+                    @if ($candidate->address)
+                        <div class="flex justify-between gap-2">
+                            <dt class="text-slate-500">Address</dt>
+                            <dd class="font-medium text-slate-900 text-right">{{ $candidate->address }}</dd>
+                        </div>
+                    @endif
                     <div class="flex justify-between gap-2">
                         <dt class="text-slate-500">Company</dt>
                         <dd class="font-medium text-slate-900 text-right">{{ $candidate->company?->name ?? 'N/A' }}</dd>
@@ -717,6 +766,12 @@
                         <dt class="text-slate-500">Uploaded On</dt>
                         <dd class="font-medium text-slate-900">{{ $candidate->created_at?->format('d M Y, h:i A') }}</dd>
                     </div>
+                    @if ($candidate->updater)
+                        <div class="flex justify-between gap-2">
+                            <dt class="text-slate-500">Last Updated By</dt>
+                            <dd class="font-medium text-slate-900 text-right">{{ $candidate->updater->name }}</dd>
+                        </div>
+                    @endif
                 </dl>
 
                 @if ($candidate->notes)
