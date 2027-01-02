@@ -472,4 +472,120 @@ class RecruitmentEditDeleteTest extends TestCase
             ])
             ->assertForbidden();
     }
+
+    public function test_edit_form_prefills_all_sections_and_partial_update_preserves_existing_data(): void
+    {
+        // 1. Minimal candidate with no interviews loads cleanly without errors
+        $minimal = $this->seedCandidate($this->companyA, $this->salesA, RecruitmentCandidate::STATUS_UPLOADED);
+        $this->actingAs($this->tenantAdmin)
+            ->get(route('recruitment.edit', $minimal))
+            ->assertOk()
+            ->assertSee($minimal->candidate_name)
+            ->assertSee('value="'.$minimal->department_id.'" selected', false);
+
+        // 2. Fully populated candidate across all 5 sections (with both Dept & Admin interviews + 3 slots)
+        $full = $this->seedCandidate($this->companyA, $this->engA, RecruitmentCandidate::STATUS_SELECTED);
+        $full->update([
+            'department_reviewer_id' => $this->salesRep->id,
+            'date_of_birth' => '1995-08-22',
+            'gender' => 'Female',
+            'address' => 'Baner Road, Pune',
+            'notes' => 'Notice period 30 days.',
+            'screening_decision' => 'shortlisted',
+            'screening_remarks' => 'Strong Laravel architecture background.',
+            'final_decision' => 'selected',
+            'final_remarks' => 'Approved for Senior Offer.',
+        ]);
+
+        RecruitmentInterview::withoutGlobalScopes()->create([
+            'tenant_id' => $this->tenant->id,
+            'company_id' => $this->companyA->id,
+            'recruitment_candidate_id' => $full->id,
+            'round_type' => RecruitmentInterview::ROUND_DEPARTMENT,
+            'interviewer_id' => $this->salesRep->id,
+            'proposed_date' => '2027-01-10',
+            'time_slots' => ['10:00 AM - 10:45 AM', '01:00 PM - 01:45 PM', '04:00 PM - 04:45 PM'],
+            'selected_slot' => '01:00 PM - 01:45 PM',
+            'technical_rating' => 5,
+            'communication_rating' => 4,
+            'problem_solving_rating' => 5,
+            'culture_fit_rating' => 4,
+            'overall_rating' => 5,
+            'strengths' => 'Clean API design',
+            'concerns' => 'None',
+            'feedback_summary' => 'Dept panel strongly recommends.',
+            'decision' => 'forward_to_admin',
+        ]);
+
+        RecruitmentInterview::withoutGlobalScopes()->create([
+            'tenant_id' => $this->tenant->id,
+            'company_id' => $this->companyA->id,
+            'recruitment_candidate_id' => $full->id,
+            'round_type' => RecruitmentInterview::ROUND_ADMIN,
+            'interviewer_id' => $this->tenantAdmin->id,
+            'proposed_date' => '2027-01-12',
+            'time_slots' => ['11:00 AM - 11:30 AM', '03:00 PM - 03:30 PM', '05:00 PM - 05:30 PM'],
+            'selected_slot' => '11:00 AM - 11:30 AM',
+            'technical_rating' => 5,
+            'communication_rating' => 5,
+            'problem_solving_rating' => 4,
+            'culture_fit_rating' => 5,
+            'overall_rating' => 5,
+            'strengths' => 'Leadership ownership',
+            'concerns' => 'Notice buyout discussion',
+            'feedback_summary' => 'Selected in Admin round.',
+            'decision' => 'selected',
+        ]);
+
+        $editRes = $this->actingAs($this->tenantAdmin)->get(route('recruitment.edit', $full));
+        $editRes->assertOk()
+            ->assertSee('value="'.$this->companyA->id.'" selected', false)
+            ->assertSee('value="'.$this->engA->id.'" selected', false)
+            ->assertSee('value="'.$this->salesRep->id.'" selected', false)
+            ->assertSee('1995-08-22', false)
+            ->assertSee('value="Female" selected', false)
+            ->assertSee('Baner Road, Pune')
+            ->assertSee('Notice period 30 days.')
+            ->assertSee('value="selected" selected', false)
+            ->assertSee('Strong Laravel architecture background.')
+            ->assertSee('Approved for Senior Offer.')
+            ->assertSee('2027-01-10', false)
+            ->assertSee('04:00 PM - 04:45 PM', false)
+            ->assertSee('Dept panel strongly recommends.')
+            ->assertSee('2027-01-12', false)
+            ->assertSee('05:00 PM - 05:30 PM', false)
+            ->assertSee('Selected in Admin round.')
+            ->assertSee(route('recruitment.resume', $full), false);
+
+        // 3. Partial update modifying ONLY candidate_name (omitting optional fields & resume) preserves everything else cleanly
+        $originalResumePath = $full->resume_path;
+
+        $this->actingAs($this->tenantAdmin)
+            ->put(route('recruitment.update', $full), [
+                'company_id' => $this->companyA->id,
+                'department_id' => $this->engA->id,
+                'candidate_name' => 'Aarav Updated Name Only',
+                'email' => $full->email,
+                'phone' => $full->phone,
+                'position_applied' => $full->position_applied,
+                'status' => $full->status,
+            ])
+            ->assertRedirect(route('recruitment.show', $full));
+
+        $full->refresh();
+        $this->assertSame('Aarav Updated Name Only', $full->candidate_name);
+        $this->assertSame('1995-08-22', $full->date_of_birth?->format('Y-m-d'));
+        $this->assertSame('Female', $full->gender);
+        $this->assertSame('Baner Road, Pune', $full->address);
+        $this->assertSame('Notice period 30 days.', $full->notes);
+        $this->assertSame('Strong Laravel architecture background.', $full->screening_remarks);
+        $this->assertSame('Approved for Senior Offer.', $full->final_remarks);
+        $this->assertSame($this->salesRep->id, $full->department_reviewer_id);
+        $this->assertSame($originalResumePath, $full->resume_path);
+        Storage::disk('local')->assertExists($originalResumePath);
+        $this->assertSame(1, RecruitmentInterview::withoutGlobalScopes()->where('recruitment_candidate_id', $full->id)->where('round_type', RecruitmentInterview::ROUND_DEPARTMENT)->count());
+        $this->assertSame(1, RecruitmentInterview::withoutGlobalScopes()->where('recruitment_candidate_id', $full->id)->where('round_type', RecruitmentInterview::ROUND_ADMIN)->count());
+        $this->assertSame(5, $full->departmentInterview()->overall_rating);
+        $this->assertSame('Selected in Admin round.', $full->adminInterview()->feedback_summary);
+    }
 }

@@ -387,13 +387,23 @@ class RecruitmentController extends Controller
         $departments = Department::query()
             ->with('recruitmentRepresentative:id,name,email')
             ->whereIn('company_id', $companies->pluck('id')->all())
-            ->where('is_active', true)
+            ->where(function (Builder $q) use ($recruitmentCandidate): void {
+                $q->where('is_active', true);
+                if ($recruitmentCandidate->department_id) {
+                    $q->orWhere('id', $recruitmentCandidate->department_id);
+                }
+            })
             ->orderBy('name')
             ->get();
 
         $reviewers = User::withoutGlobalScopes()
             ->excludeSuperAdmins()
-            ->where('is_active', true)
+            ->where(function (Builder $q) use ($recruitmentCandidate): void {
+                $q->where('is_active', true);
+                if ($recruitmentCandidate->department_reviewer_id) {
+                    $q->orWhere('id', $recruitmentCandidate->department_reviewer_id);
+                }
+            })
             ->when(
                 $recruitmentCandidate->tenant_id ?: $recruitmentCandidate->company?->tenant_id,
                 fn (Builder $q, $tenantId) => $q->where('tenant_id', $tenantId)
@@ -401,14 +411,28 @@ class RecruitmentController extends Controller
             ->orderBy('name')
             ->get(['id', 'name', 'email', 'company_id', 'department_id']);
 
+        $deptInterview = RecruitmentInterview::withoutGlobalScopes()
+            ->where('recruitment_candidate_id', $recruitmentCandidate->id)
+            ->where('round_type', RecruitmentInterview::ROUND_DEPARTMENT)
+            ->with('interviewer')
+            ->latest('id')
+            ->first();
+
+        $adminInterview = RecruitmentInterview::withoutGlobalScopes()
+            ->where('recruitment_candidate_id', $recruitmentCandidate->id)
+            ->where('round_type', RecruitmentInterview::ROUND_ADMIN)
+            ->with('interviewer')
+            ->latest('id')
+            ->first();
+
         return view('recruitment.edit', [
             'candidate' => $recruitmentCandidate,
             'companies' => $companies,
             'departments' => $departments,
             'reviewers' => $reviewers,
             'statusOptions' => RecruitmentCandidate::statusOptions(),
-            'deptInterview' => $recruitmentCandidate->departmentInterview(),
-            'adminInterview' => $recruitmentCandidate->adminInterview(),
+            'deptInterview' => $deptInterview,
+            'adminInterview' => $adminInterview,
         ]);
     }
 
@@ -528,11 +552,12 @@ class RecruitmentController extends Controller
         }
 
         $department = Department::where('company_id', $targetCompany->id)->findOrFail($validated['department_id']);
-        $reviewerId = ! empty($validated['department_reviewer_id'])
+        $reviewerId = $request->filled('department_reviewer_id')
             ? (int) $validated['department_reviewer_id']
-            : ($department->recruitment_representative_id ? (int) $department->recruitment_representative_id : null);
+            : ($recruitmentCandidate->department_reviewer_id
+                ?: ($department->recruitment_representative_id ? (int) $department->recruitment_representative_id : null));
 
-        DB::transaction(function () use ($recruitmentCandidate, $targetCompany, $department, $reviewerId, $validated, $newResumeData, $currentUser): void {
+        DB::transaction(function () use ($request, $recruitmentCandidate, $targetCompany, $department, $reviewerId, $validated, $newResumeData, $currentUser): void {
             $originalCompanyId = (int) $recruitmentCandidate->company_id;
             $targetCompanyId = (int) $targetCompany->id;
 
@@ -540,18 +565,34 @@ class RecruitmentController extends Controller
                 'department_id' => $department->id,
                 'department_reviewer_id' => $reviewerId,
                 'candidate_name' => trim($validated['candidate_name']),
-                'date_of_birth' => $validated['date_of_birth'] ?? null,
-                'gender' => ! empty($validated['gender']) ? trim((string) $validated['gender']) : null,
+                'date_of_birth' => $request->filled('date_of_birth')
+                    ? $validated['date_of_birth']
+                    : $recruitmentCandidate->date_of_birth?->format('Y-m-d'),
+                'gender' => $request->filled('gender')
+                    ? trim((string) $validated['gender'])
+                    : $recruitmentCandidate->gender,
                 'email' => trim($validated['email']),
                 'phone' => trim($validated['phone']),
-                'address' => ! empty($validated['address']) ? trim((string) $validated['address']) : null,
+                'address' => $request->filled('address')
+                    ? trim((string) $validated['address'])
+                    : $recruitmentCandidate->address,
                 'position_applied' => trim($validated['position_applied']),
-                'notes' => $validated['notes'] ?? null,
+                'notes' => $request->filled('notes')
+                    ? trim((string) $validated['notes'])
+                    : $recruitmentCandidate->notes,
                 'status' => $validated['status'],
-                'screening_decision' => $validated['screening_decision'] ?? $recruitmentCandidate->screening_decision,
-                'screening_remarks' => $validated['screening_remarks'] ?? $recruitmentCandidate->screening_remarks,
-                'final_decision' => $validated['final_decision'] ?? $recruitmentCandidate->final_decision,
-                'final_remarks' => $validated['final_remarks'] ?? $recruitmentCandidate->final_remarks,
+                'screening_decision' => $request->filled('screening_decision')
+                    ? $validated['screening_decision']
+                    : $recruitmentCandidate->screening_decision,
+                'screening_remarks' => $request->filled('screening_remarks')
+                    ? trim((string) $validated['screening_remarks'])
+                    : $recruitmentCandidate->screening_remarks,
+                'final_decision' => $request->filled('final_decision')
+                    ? $validated['final_decision']
+                    : $recruitmentCandidate->final_decision,
+                'final_remarks' => $request->filled('final_remarks')
+                    ? trim((string) $validated['final_remarks'])
+                    : $recruitmentCandidate->final_remarks,
                 'updated_by' => $currentUser->id,
                 ...$newResumeData,
             ];
@@ -581,8 +622,8 @@ class RecruitmentController extends Controller
                 $recruitmentCandidate->refresh();
             }
 
-            $this->upsertInterviewFromEdit($recruitmentCandidate, RecruitmentInterview::ROUND_DEPARTMENT, 'dept_', $validated, $currentUser);
-            $this->upsertInterviewFromEdit($recruitmentCandidate, RecruitmentInterview::ROUND_ADMIN, 'admin_', $validated, $currentUser);
+            $this->upsertInterviewFromEdit($request, $recruitmentCandidate, RecruitmentInterview::ROUND_DEPARTMENT, 'dept_', $validated, $currentUser);
+            $this->upsertInterviewFromEdit($request, $recruitmentCandidate, RecruitmentInterview::ROUND_ADMIN, 'admin_', $validated, $currentUser);
 
             RecruitmentActivityLog::create([
                 'company_id' => $recruitmentCandidate->company_id,
@@ -1212,6 +1253,7 @@ class RecruitmentController extends Controller
      * @param  array<string, mixed>  $validated
      */
     private function upsertInterviewFromEdit(
+        Request $request,
         RecruitmentCandidate $candidate,
         string $roundType,
         string $prefix,
@@ -1224,40 +1266,58 @@ class RecruitmentController extends Controller
             $validated[$prefix.'slot_3'] ?? null,
         ]);
 
-        $hasData = ! empty($validated[$prefix.'proposed_date'])
+        $hasData = $request->filled($prefix.'proposed_date')
             || $slots !== []
-            || ! empty($validated[$prefix.'selected_slot'])
-            || ! empty($validated[$prefix.'technical_rating'])
-            || ! empty($validated[$prefix.'communication_rating'])
-            || ! empty($validated[$prefix.'problem_solving_rating'])
-            || ! empty($validated[$prefix.'culture_fit_rating'])
-            || ! empty($validated[$prefix.'overall_rating'])
-            || ! empty($validated[$prefix.'strengths'])
-            || ! empty($validated[$prefix.'concerns'])
-            || ! empty($validated[$prefix.'feedback_summary']);
+            || $request->filled($prefix.'selected_slot')
+            || $request->filled($prefix.'technical_rating')
+            || $request->filled($prefix.'communication_rating')
+            || $request->filled($prefix.'problem_solving_rating')
+            || $request->filled($prefix.'culture_fit_rating')
+            || $request->filled($prefix.'overall_rating')
+            || $request->filled($prefix.'strengths')
+            || $request->filled($prefix.'concerns')
+            || $request->filled($prefix.'feedback_summary');
 
-        $existing = $roundType === RecruitmentInterview::ROUND_DEPARTMENT
-            ? $candidate->departmentInterview()
-            : $candidate->adminInterview();
+        $existing = RecruitmentInterview::withoutGlobalScopes()
+            ->where('recruitment_candidate_id', $candidate->id)
+            ->where('round_type', $roundType)
+            ->latest('id')
+            ->first();
 
         if (! $existing && ! $hasData) {
             return;
         }
 
         $payload = [
-            'proposed_date' => $validated[$prefix.'proposed_date'] ?? $existing?->proposed_date,
+            'proposed_date' => $request->filled($prefix.'proposed_date')
+                ? $validated[$prefix.'proposed_date']
+                : $existing?->proposed_date?->format('Y-m-d'),
             'time_slots' => $slots !== [] ? $slots : ($existing?->time_slots ?? []),
-            'selected_slot' => ! empty($validated[$prefix.'selected_slot'])
+            'selected_slot' => $request->filled($prefix.'selected_slot')
                 ? trim((string) $validated[$prefix.'selected_slot'])
                 : $existing?->selected_slot,
-            'technical_rating' => $validated[$prefix.'technical_rating'] ?? $existing?->technical_rating,
-            'communication_rating' => $validated[$prefix.'communication_rating'] ?? $existing?->communication_rating,
-            'problem_solving_rating' => $validated[$prefix.'problem_solving_rating'] ?? $existing?->problem_solving_rating,
-            'culture_fit_rating' => $validated[$prefix.'culture_fit_rating'] ?? $existing?->culture_fit_rating,
-            'overall_rating' => $validated[$prefix.'overall_rating'] ?? $existing?->overall_rating,
-            'strengths' => array_key_exists($prefix.'strengths', $validated) ? $validated[$prefix.'strengths'] : $existing?->strengths,
-            'concerns' => array_key_exists($prefix.'concerns', $validated) ? $validated[$prefix.'concerns'] : $existing?->concerns,
-            'feedback_summary' => array_key_exists($prefix.'feedback_summary', $validated) && $validated[$prefix.'feedback_summary'] !== null
+            'technical_rating' => $request->filled($prefix.'technical_rating')
+                ? (int) $validated[$prefix.'technical_rating']
+                : $existing?->technical_rating,
+            'communication_rating' => $request->filled($prefix.'communication_rating')
+                ? (int) $validated[$prefix.'communication_rating']
+                : $existing?->communication_rating,
+            'problem_solving_rating' => $request->filled($prefix.'problem_solving_rating')
+                ? (int) $validated[$prefix.'problem_solving_rating']
+                : $existing?->problem_solving_rating,
+            'culture_fit_rating' => $request->filled($prefix.'culture_fit_rating')
+                ? (int) $validated[$prefix.'culture_fit_rating']
+                : $existing?->culture_fit_rating,
+            'overall_rating' => $request->filled($prefix.'overall_rating')
+                ? (int) $validated[$prefix.'overall_rating']
+                : $existing?->overall_rating,
+            'strengths' => $request->filled($prefix.'strengths')
+                ? trim((string) $validated[$prefix.'strengths'])
+                : $existing?->strengths,
+            'concerns' => $request->filled($prefix.'concerns')
+                ? trim((string) $validated[$prefix.'concerns'])
+                : $existing?->concerns,
+            'feedback_summary' => $request->filled($prefix.'feedback_summary')
                 ? trim((string) $validated[$prefix.'feedback_summary'])
                 : $existing?->feedback_summary,
         ];
@@ -1269,7 +1329,8 @@ class RecruitmentController extends Controller
         if ($existing) {
             $existing->update($payload);
         } else {
-            RecruitmentInterview::create(array_merge($payload, [
+            RecruitmentInterview::withoutGlobalScopes()->create(array_merge($payload, [
+                'tenant_id' => $candidate->tenant_id,
                 'company_id' => $candidate->company_id,
                 'recruitment_candidate_id' => $candidate->id,
                 'round_type' => $roundType,

@@ -24,6 +24,14 @@
     $initialDepartmentId = (string) old('department_id', $candidate->department_id);
     $initialReviewerId = (string) old('department_reviewer_id', $candidate->department_reviewer_id ?? '');
 
+    $initialDepartments = $departments->filter(
+        fn ($d) => $initialCompanyId === '' || (string) $d->company_id === $initialCompanyId || (string) $d->id === $initialDepartmentId
+    );
+
+    $initialReviewers = $reviewers->filter(
+        fn ($u) => $initialCompanyId === '' || (string) $u->company_id === $initialCompanyId || (string) $u->id === $initialReviewerId
+    );
+
     $deptSlots = $deptInterview?->time_slots ?? [];
     $adminSlots = $adminInterview?->time_slots ?? [];
 @endphp
@@ -70,7 +78,7 @@
         @csrf
         @method('PUT')
 
-        {{-- Section 1: Organization & Assignment --}}
+        {{-- Section 1: Company & Department Assignment --}}
         <div class="bg-white rounded-2xl border border-slate-200 shadow-xs p-6 space-y-4">
             <div class="border-b border-slate-100 pb-3">
                 <h2 class="text-sm font-extrabold text-slate-900 uppercase tracking-wider">1. Company &amp; Department Assignment</h2>
@@ -90,7 +98,7 @@
                                 required
                                 class="w-full px-3.5 py-2.5 text-xs rounded-xl bg-slate-50 border border-slate-200 text-slate-800 font-medium focus:outline-none focus:ring-2 focus:ring-blue-500">
                             @foreach ($companies as $comp)
-                                <option value="{{ $comp->id }}" @selected((int) old('company_id', $candidate->company_id) === (int) $comp->id)>
+                                <option value="{{ $comp->id }}" @selected($initialCompanyId === (string) $comp->id)>
                                     {{ $comp->name }}
                                 </option>
                             @endforeach
@@ -111,14 +119,17 @@
                     </label>
                     <select id="department_id"
                             name="department_id"
+                            x-ref="departmentSelect"
                             x-model="selectedDepartmentId"
                             @change="onDepartmentChange()"
                             required
                             class="w-full px-3.5 py-2.5 text-xs rounded-xl bg-slate-50 border border-slate-200 text-slate-800 font-medium focus:outline-none focus:ring-2 focus:ring-blue-500">
                         <option value="">-- Select Concerned Department --</option>
-                        <template x-for="dept in filteredDepartments" :key="dept.id">
-                            <option :value="String(dept.id)" x-text="dept.name + (dept.code ? ' (' + dept.code + ')' : '')"></option>
-                        </template>
+                        @foreach ($initialDepartments as $dept)
+                            <option value="{{ $dept->id }}" @selected($initialDepartmentId === (string) $dept->id)>
+                                {{ $dept->name }}{{ $dept->code ? ' (' . $dept->code . ')' : '' }}
+                            </option>
+                        @endforeach
                     </select>
                 </div>
 
@@ -128,12 +139,15 @@
                     </label>
                     <select id="department_reviewer_id"
                             name="department_reviewer_id"
+                            x-ref="reviewerSelect"
                             x-model="selectedReviewerId"
                             class="w-full px-3.5 py-2.5 text-xs rounded-xl bg-slate-50 border border-slate-200 text-slate-800 font-medium focus:outline-none focus:ring-2 focus:ring-blue-500">
                         <option value="">-- Use Department Default / Team --</option>
-                        <template x-for="rev in filteredReviewers" :key="rev.id">
-                            <option :value="String(rev.id)" x-text="rev.name + ' (' + rev.email + ')'"></option>
-                        </template>
+                        @foreach ($initialReviewers as $rev)
+                            <option value="{{ $rev->id }}" @selected($initialReviewerId === (string) $rev->id)>
+                                {{ $rev->name }} ({{ $rev->email }})
+                            </option>
+                        @endforeach
                     </select>
                 </div>
             </div>
@@ -236,6 +250,7 @@
                         HR Notes &amp; Remarks
                     </label>
                     <textarea id="notes" name="notes" rows="3"
+                              placeholder="Source channel, notice period, salary expectations, or initial remarks..."
                               class="w-full px-3.5 py-2.5 text-xs rounded-xl bg-slate-50 border border-slate-200 text-slate-800 font-medium focus:outline-none focus:ring-2 focus:ring-blue-500">{{ old('notes', $candidate->notes) }}</textarea>
                 </div>
             </div>
@@ -288,11 +303,13 @@
                     <div>
                         <label for="screening_remarks" class="block text-xs font-bold text-slate-700 mb-1.5">Screening Remarks</label>
                         <textarea id="screening_remarks" name="screening_remarks" rows="2"
+                                  placeholder="Screening observations..."
                                   class="w-full px-3.5 py-2.5 text-xs rounded-xl bg-slate-50 border border-slate-200 text-slate-800 font-medium">{{ old('screening_remarks', $candidate->screening_remarks) }}</textarea>
                     </div>
                     <div>
                         <label for="final_remarks" class="block text-xs font-bold text-slate-700 mb-1.5">Final Decision Remarks</label>
                         <textarea id="final_remarks" name="final_remarks" rows="2"
+                                  placeholder="Final selection or closure notes..."
                                   class="w-full px-3.5 py-2.5 text-xs rounded-xl bg-slate-50 border border-slate-200 text-slate-800 font-medium">{{ old('final_remarks', $candidate->final_remarks) }}</textarea>
                     </div>
                 </div>
@@ -305,7 +322,7 @@
                 <h2 class="text-sm font-extrabold text-slate-900 uppercase tracking-wider">4. Department Interview Schedule &amp; Ratings</h2>
             </div>
 
-            <div class="grid grid-cols-1 sm:grid-cols-4 gap-3">
+            <div class="grid grid-cols-1 sm:grid-cols-5 gap-3">
                 <div>
                     <label for="dept_proposed_date" class="block text-[11px] font-bold text-slate-700 mb-1">Proposed Date</label>
                     <input id="dept_proposed_date" type="date" name="dept_proposed_date"
@@ -320,6 +337,11 @@
                 <div>
                     <label for="dept_slot_2" class="block text-[11px] font-bold text-slate-700 mb-1">Slot 2</label>
                     <input id="dept_slot_2" type="text" name="dept_slot_2" value="{{ old('dept_slot_2', $deptSlots[1] ?? '') }}" placeholder="02:30 PM - 03:15 PM"
+                           class="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 border border-slate-200">
+                </div>
+                <div>
+                    <label for="dept_slot_3" class="block text-[11px] font-bold text-slate-700 mb-1">Slot 3</label>
+                    <input id="dept_slot_3" type="text" name="dept_slot_3" value="{{ old('dept_slot_3', $deptSlots[2] ?? '') }}" placeholder="04:30 PM - 05:15 PM"
                            class="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 border border-slate-200">
                 </div>
                 <div>
@@ -371,7 +393,7 @@
                 <h2 class="text-sm font-extrabold text-slate-900 uppercase tracking-wider">5. Admin Interview Schedule &amp; Ratings</h2>
             </div>
 
-            <div class="grid grid-cols-1 sm:grid-cols-4 gap-3">
+            <div class="grid grid-cols-1 sm:grid-cols-5 gap-3">
                 <div>
                     <label for="admin_proposed_date" class="block text-[11px] font-bold text-slate-700 mb-1">Proposed Date</label>
                     <input id="admin_proposed_date" type="date" name="admin_proposed_date"
@@ -386,6 +408,11 @@
                 <div>
                     <label for="admin_slot_2" class="block text-[11px] font-bold text-slate-700 mb-1">Slot 2</label>
                     <input id="admin_slot_2" type="text" name="admin_slot_2" value="{{ old('admin_slot_2', $adminSlots[1] ?? '') }}" placeholder="03:00 PM - 03:45 PM"
+                           class="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 border border-slate-200">
+                </div>
+                <div>
+                    <label for="admin_slot_3" class="block text-[11px] font-bold text-slate-700 mb-1">Slot 3</label>
+                    <input id="admin_slot_3" type="text" name="admin_slot_3" value="{{ old('admin_slot_3', $adminSlots[2] ?? '') }}" placeholder="05:00 PM - 05:45 PM"
                            class="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 border border-slate-200">
                 </div>
                 <div>
@@ -456,19 +483,42 @@ function recruitmentEditForm() {
         selectedReviewerId: @json($initialReviewerId),
         submitting: false,
 
-        get filteredDepartments() {
-            return allDepartments.filter(d => !this.selectedCompanyId || String(d.company_id) === String(this.selectedCompanyId));
-        },
-
-        get filteredReviewers() {
-            return allReviewers.filter(u => !this.selectedCompanyId || String(u.company_id) === String(this.selectedCompanyId));
-        },
-
         onCompanyChange() {
-            const deptExists = this.filteredDepartments.some(d => String(d.id) === String(this.selectedDepartmentId));
-            if (!deptExists) {
-                this.selectedDepartmentId = '';
-                this.selectedReviewerId = '';
+            const matchingDepts = allDepartments.filter(
+                d => !this.selectedCompanyId || String(d.company_id) === String(this.selectedCompanyId)
+            );
+            const matchingRevs = allReviewers.filter(
+                u => !this.selectedCompanyId || String(u.company_id) === String(this.selectedCompanyId) || String(u.id) === String(this.selectedReviewerId)
+            );
+
+            const deptSelect = this.$refs.departmentSelect;
+            if (deptSelect) {
+                const prevDept = String(this.selectedDepartmentId);
+                deptSelect.innerHTML = '<option value="">-- Select Concerned Department --</option>';
+                matchingDepts.forEach(d => {
+                    const opt = document.createElement('option');
+                    opt.value = String(d.id);
+                    opt.textContent = d.name + (d.code ? ' (' + d.code + ')' : '');
+                    deptSelect.appendChild(opt);
+                });
+                const keepsDept = matchingDepts.some(d => String(d.id) === prevDept);
+                this.selectedDepartmentId = keepsDept ? prevDept : '';
+                deptSelect.value = this.selectedDepartmentId;
+            }
+
+            const revSelect = this.$refs.reviewerSelect;
+            if (revSelect) {
+                const prevRev = String(this.selectedReviewerId);
+                revSelect.innerHTML = '<option value="">-- Use Department Default / Team --</option>';
+                matchingRevs.forEach(u => {
+                    const opt = document.createElement('option');
+                    opt.value = String(u.id);
+                    opt.textContent = u.name + ' (' + u.email + ')';
+                    revSelect.appendChild(opt);
+                });
+                const keepsRev = matchingRevs.some(u => String(u.id) === prevRev);
+                this.selectedReviewerId = keepsRev ? prevRev : '';
+                revSelect.value = this.selectedReviewerId;
             }
         },
 
@@ -476,6 +526,9 @@ function recruitmentEditForm() {
             const dept = allDepartments.find(d => String(d.id) === String(this.selectedDepartmentId));
             if (dept && dept.rep_id) {
                 this.selectedReviewerId = String(dept.rep_id);
+                if (this.$refs.reviewerSelect) {
+                    this.$refs.reviewerSelect.value = this.selectedReviewerId;
+                }
             }
         }
     };
